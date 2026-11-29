@@ -1,0 +1,10 @@
+{
+  "@@locale": "hi",
+  "appName": "NetFuse",
+  "tabHome": "होम",
+  "tabLinks": "कनेक्शन",
+  "tabUsage": "उपयोग",
+  "tabSettings": "सेटिंग्स",
+  "errNet001Title": "आप ऑफ़लाइन हैं",
+  "errNet001Body": "वाई-फ़ाई या मोबाइल डेटा चालू करें, हम अपने आप फिर से जुड़ जाएंगे।"
+}

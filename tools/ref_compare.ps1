@@ -44,25 +44,33 @@ if ($Cmd -eq "crop") {
   $g.Dispose(); $canvas.Dispose(); $a.Dispose(); $b.Dispose()
   Write-Output "Built comparison sheet -> $Out"
 } elseif ($Cmd -eq "cvd") {
-  # Machado 2009 severity 1.0 approximation
+  # Machado 2009 severity 1.0 approximation via GDI+ ColorMatrix (transposed for row-vector multiply)
   $src = [System.Drawing.Bitmap]::new($Ours)
   $dst = [System.Drawing.Bitmap]::new($src.Width, $src.Height)
-  $m = if ($Kind -eq "protanopia") {
-    @(@(0.152286, 1.052583, -0.204868), @(0.114503, 0.786281, 0.099216), @(-0.003882, -0.048116, 1.051998))
+  $g = [System.Drawing.Graphics]::FromImage($dst)
+  $rows = if ($Kind -eq "protanopia") {
+    @(
+      [float[]]@(0.152286, 0.114503, -0.003882, 0.0, 0.0),
+      [float[]]@(1.052583, 0.786281, -0.048116, 0.0, 0.0),
+      [float[]]@(-0.204868, 0.099216, 1.051998, 0.0, 0.0),
+      [float[]]@(0.0, 0.0, 0.0, 1.0, 0.0),
+      [float[]]@(0.0, 0.0, 0.0, 0.0, 1.0)
+    )
   } else {
-    @(@(0.367322, 0.860646, -0.227968), @(0.280085, 0.672501, 0.047413), @(-0.011820, 0.042940, 0.968881))
+    @(
+      [float[]]@(0.367322, 0.280085, -0.011820, 0.0, 0.0),
+      [float[]]@(0.860646, 0.672501,  0.042940, 0.0, 0.0),
+      [float[]]@(-0.227968, 0.047413, 0.968881, 0.0, 0.0),
+      [float[]]@(0.0, 0.0, 0.0, 1.0, 0.0),
+      [float[]]@(0.0, 0.0, 0.0, 0.0, 1.0)
+    )
   }
-  for ($y = 0; $y -lt $src.Height; $y++) {
-    for ($x = 0; $x -lt $src.Width; $x++) {
-      $p = $src.GetPixel($x, $y)
-      $r = $p.R / 255.0; $gr = $p.G / 255.0; $bl = $p.B / 255.0
-      $nr = [math]::Min(255, [math]::Max(0, [int](($m[0][0]*$r + $m[0][1]*$gr + $m[0][2]*$bl) * 255)))
-      $ng = [math]::Min(255, [math]::Max(0, [int](($m[1][0]*$r + $m[1][1]*$gr + $m[1][2]*$bl) * 255)))
-      $nb = [math]::Min(255, [math]::Max(0, [int](($m[2][0]*$r + $m[2][1]*$gr + $m[2][2]*$bl) * 255)))
-      $dst.SetPixel($x, $y, [System.Drawing.Color]::FromArgb($p.A, $nr, $ng, $nb))
-    }
-  }
+  $cm = [System.Drawing.Imaging.ColorMatrix]::new($rows)
+  $ia = [System.Drawing.Imaging.ImageAttributes]::new()
+  $ia.SetColorMatrix($cm)
+  $rect = [System.Drawing.Rectangle]::new(0, 0, $src.Width, $src.Height)
+  $g.DrawImage($src, $rect, 0, 0, $src.Width, $src.Height, [System.Drawing.GraphicsUnit]::Pixel, $ia)
   $dst.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
-  $dst.Dispose(); $src.Dispose()
+  $ia.Dispose(); $g.Dispose(); $dst.Dispose(); $src.Dispose()
   Write-Output "Simulated $Kind -> $Out"
 }
