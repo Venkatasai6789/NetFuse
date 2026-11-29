@@ -1,0 +1,35 @@
+{
+  "_note": "Boxes are x0,y0,x1,y1 in pixels on the 1200x900 reference PNGs (verified 1200x900).",
+  "REF-D1": {
+    "file": "435c97e1adfad1ca05e6affed7a407d6.png",
+    "regions": {
+      "sleep":   [55, 90, 395, 810],
+      "heart":   [430, 90, 770, 810],
+      "bodyage": [805, 90, 1145, 810]
+    }
+  },
+  "REF-D2": {
+    "file": "a6468f9e5c01d0c671e87938944fa989.png",
+    "regions": {
+      "heart_phone":  [100, 70, 470, 848],
+      "sleep_panel":  [635, 160, 1092, 750]
+    }
+  },
+  "REF-L1": {
+    "file": "7e7a5127b7a223336873367a6af76709.png",
+    "regions": {
+      "dashboard": [55, 90, 395, 810],
+      "resource":  [430, 90, 770, 810],
+      "node":      [805, 90, 1145, 810]
+    }
+  },
+  "REF-L2": {
+    "file": "303e3f39192cca17413bebd344f2dc3e.png",
+    "regions": {
+      "dashboard_phone": [60, 90, 602, 900],
+      "stat_cards":      [727, 110, 1131, 240],
+      "traffic_chart":   [727, 258, 1131, 515],
+      "dual_chart":      [727, 530, 1131, 790]
+    }
+  }
+}
