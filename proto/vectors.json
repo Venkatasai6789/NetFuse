@@ -1,0 +1,88 @@
+{
+  "protocol_version": 1,
+  "cipher": "ChaCha20-Poly1305",
+  "hkdf_info": "netfuse v1 keys",
+  "key_agreement": {
+    "client_private_key": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+    "client_public_key": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "server_private_key": "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+    "server_public_key": "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+    "expected_shared_secret": "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+    "expected_c2s_key": "a869cd5a0b4597bcda9499a8983b55bb81c295ab38012969ee58fbb79c155ae7",
+    "expected_s2c_key": "c1a361826a172fb8ad8bfcfbe6fdabf66b24f1f5cc183c6a2ccb111b907d905d"
+  },
+  "packets": [
+    {
+      "name": "c2s_data_wifi",
+      "key": "a869cd5a0b4597bcda9499a8983b55bb81c295ab38012969ee58fbb79c155ae7",
+      "type": 1,
+      "path_id": 1,
+      "reserved": 0,
+      "session_id": 72623859790382856,
+      "packet_number": 1,
+      "plaintext": "450000286e6574667573652d696e6e65722d697076342d7061636b65742d73616d706c65",
+      "expected_header": "0101010001020304050607080000000000000001",
+      "expected_frame": "0101010001020304050607080000000000000001857f7ede5c5f6eb1e034e40f5141b648f272a6290c8ef50fef08f7457ae4fdc866f19c5a47ee4491abcfe19bd47ecd96e834ff2a"
+    },
+    {
+      "name": "s2c_data_cellular",
+      "key": "c1a361826a172fb8ad8bfcfbe6fdabf66b24f1f5cc183c6a2ccb111b907d905d",
+      "type": 1,
+      "path_id": 2,
+      "reserved": 0,
+      "session_id": 72623859790382856,
+      "packet_number": 17,
+      "plaintext": "4500001c72657475726e2d706174682d626f6e6465642d7365676d656e74",
+      "expected_header": "0101020001020304050607080000000000000011",
+      "expected_frame": "010102000102030405060708000000000000001160b66ada6974c7c17594472189c21ef990ac7f1113816307db4c479ab554be37fccc2cd370ee291bc998ead05f08"
+    },
+    {
+      "name": "c2s_probe_path1",
+      "key": "a869cd5a0b4597bcda9499a8983b55bb81c295ab38012969ee58fbb79c155ae7",
+      "type": 2,
+      "path_id": 1,
+      "reserved": 0,
+      "session_id": 72623859790382856,
+      "packet_number": 2,
+      "plaintext": "0000018bcfe5687b",
+      "expected_header": "0102010001020304050607080000000000000002",
+      "expected_frame": "0102010001020304050607080000000000000002b9ba38a6e55703f11e68d79c605f5eb343edf70b1e28510a"
+    },
+    {
+      "name": "s2c_probe_ack_path2",
+      "key": "c1a361826a172fb8ad8bfcfbe6fdabf66b24f1f5cc183c6a2ccb111b907d905d",
+      "type": 3,
+      "path_id": 2,
+      "reserved": 0,
+      "session_id": 72623859790382856,
+      "packet_number": 18,
+      "plaintext": "0000018bcfe5687b0000018bcfe5688d",
+      "expected_header": "0103020001020304050607080000000000000012",
+      "expected_frame": "0103020001020304050607080000000000000012aa954ce0d5e7c138dcd55bc2a32569ba1b54daf404758d8958f848cadd10a890"
+    },
+    {
+      "name": "c2s_rekey_epoch1_data",
+      "key": "13d66efb717c11f8c4a4b876e33201b5e49898fe2ea3bf3392443384d3ed7b98",
+      "type": 1,
+      "path_id": 1,
+      "reserved": 1,
+      "session_id": 72623859790382856,
+      "packet_number": 1,
+      "plaintext": "6475616c2d65706f63682d7a65726f2d6c6f73732d72656b65792d6672616d65",
+      "expected_header": "0101010101020304050607080000000000000001",
+      "expected_frame": "010101010102030405060708000000000000000107ee87ae80269f0a5026640462b103ade3a3670f3743c3b0b78dd146a467e7532d33fcba1e4db16f435d7f8fae00a3de"
+    },
+    {
+      "name": "c2s_close_frame",
+      "key": "a869cd5a0b4597bcda9499a8983b55bb81c295ab38012969ee58fbb79c155ae7",
+      "type": 5,
+      "path_id": 1,
+      "reserved": 0,
+      "session_id": 72623859790382856,
+      "packet_number": 99,
+      "plaintext": "",
+      "expected_header": "0105010001020304050607080000000000000063",
+      "expected_frame": "0105010001020304050607080000000000000063557f7fd45c515184fe4b5ce1bbf0c08a"
+    }
+  ]
+}
