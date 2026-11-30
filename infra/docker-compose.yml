@@ -1,0 +1,68 @@
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: ../server
+      target: api
+    restart: unless-stopped
+    depends_on:
+      - bondd
+    environment:
+      NF_API_ADDR: ":8080"
+      NF_DEV: "${NF_DEV:-1}"
+      NF_QUOTA_MB: "${NF_QUOTA_MB:-0}"
+      NF_PUBLIC_HOST: "${NF_PUBLIC_HOST:-}"
+      NF_TCP_PORT: "${NF_TCP_PORT:-8443}"
+      NF_BONDD_CONTROL_URL: "http://bondd:9103"
+    ports:
+      - "8080:8080"
+
+  bondd:
+    build:
+      context: ../server
+      target: bondd
+    restart: unless-stopped
+    depends_on:
+      - unbound
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      - net.ipv4.ip_forward=1
+    environment:
+      NF_UDP_ADDR: ":51820"
+      NF_TCP_ADDR: ":8443"
+      NF_METRICS_ADDR: "127.0.0.1:9102"
+      NF_INTERNAL_ADDR: ":9103"
+      NF_TUN_DEVICE: "nf-tun0"
+      NF_TUN_CIDR: "10.8.0.1/16"
+      NF_SCHEDULER: "${NF_SCHEDULER:-v2_ecf}"
+    expose:
+      - "9103"
+    ports:
+      - "51820:51820/udp"
+      - "8443:8443/tcp"
+
+  unbound:
+    image: mvance/unbound:1.22.0
+    restart: unless-stopped
+    expose:
+      - "53/udp"
+      - "53/tcp"
+
+volumes:
+  caddy_data:
+  caddy_config:

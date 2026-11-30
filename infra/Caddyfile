@@ -1,0 +1,14 @@
+# NetFuse TLS 1.3 reverse proxy (ARCH §8.5, Prompt 17)
+# Blocks public access to /metrics while terminating TLS 1.3 for /v1/* and /healthz.
+{$NF_DOMAIN:localhost} {
+	tls {
+		protocols tls1.3
+	}
+
+	@metrics path /metrics*
+	respond @metrics 403
+
+	reverse_proxy api:8080 {
+		header_up X-Real-IP {remote_host}
+	}
+}

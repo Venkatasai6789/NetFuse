@@ -1,0 +1,270 @@
+openapi: 3.1.0
+info:
+  title: NetFuse Control Plane API
+  version: 0.1.0
+  description: >
+    Control plane for NetFuse multi-link bonding (ARCH §8.2).
+    Handles device registration, rotating tokens, region discovery, authenticated
+    X25519 session setup, dual-epoch rekey, runtime config, and opt-in telemetry.
+servers:
+  - url: https://api.netfuse.example
+    description: Production TLS 1.3 via Caddy
+  - url: http://localhost:8080
+    description: Local development (NF_DEV=1)
+paths:
+  /healthz:
+    get:
+      summary: Health & drain readiness probe
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, draining]
+                properties:
+                  status: { type: string, enum: [ok, draining] }
+                  draining: { type: boolean }
+  /metrics:
+    get:
+      summary: Prometheus metrics (internal network only, never exposed publicly)
+      responses:
+        "200":
+          description: Prometheus text exposition format
+          content:
+            text/plain:
+              schema: { type: string }
+  /v1/devices:
+    post:
+      summary: Register anonymous device (D1 default device-only auth)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                appVersion: { type: string }
+                platform: { type: string }
+      responses:
+        "201":
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deviceId, accessToken, refreshToken, expiresInSec]
+                properties:
+                  deviceId: { type: string }
+                  accessToken: { type: string }
+                  refreshToken: { type: string }
+                  expiresInSec: { type: integer }
+  /v1/auth/refresh:
+    post:
+      summary: Rotate refresh token and mint fresh 15-minute access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: Fresh token pair
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, refreshToken, expiresInSec]
+                properties:
+                  accessToken: { type: string }
+                  refreshToken: { type: string }
+                  expiresInSec: { type: integer }
+        "401":
+          $ref: "#/components/responses/ApiError"
+  /v1/servers:
+    get:
+      summary: List available bonding regions with probe endpoints
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Region directory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [servers]
+                properties:
+                  servers:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, region, probeUrl, udpEndpoint, tcpEndpoint, loadPercent, status]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        region: { type: string }
+                        probeUrl: { type: string }
+                        udpEndpoint: { type: string }
+                        tcpEndpoint: { type: string }
+                        rttHintMs: { type: integer }
+                        loadPercent: { type: integer }
+                        status: { type: string, enum: [healthy, busy, draining] }
+  /v1/sessions:
+    post:
+      summary: Create encrypted multipath tunnel session via X25519 key agreement
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serverId, clientPublicKey]
+              properties:
+                serverId: { type: string }
+                clientPublicKey:
+                  type: string
+                  description: Base64-encoded 32-byte X25519 public key
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId, serverPublicKey, innerIp, mtu, udpEndpoint, tcpEndpoint, expiresAt]
+                properties:
+                  sessionId: { type: string }
+                  sessionIdUint64: { type: integer, format: int64 }
+                  serverPublicKey: { type: string }
+                  innerIp: { type: string }
+                  mtu: { type: integer }
+                  dns: { type: string }
+                  udpEndpoint: { type: string }
+                  tcpEndpoint: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+  /v1/sessions/{id}/rekey:
+    post:
+      summary: Derive next key epoch for zero-loss dual-epoch rekey
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientPublicKey]
+              properties:
+                clientPublicKey: { type: string }
+      responses:
+        "200":
+          description: New key epoch provisioned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId, epoch, serverPublicKey, gracePeriodSec]
+                properties:
+                  sessionId: { type: string }
+                  epoch: { type: integer }
+                  serverPublicKey: { type: string }
+                  gracePeriodSec: { type: integer }
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+  /v1/sessions/{id}:
+    delete:
+      summary: Tear down active session and zero session keys
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Session deleted
+  /v1/config:
+    get:
+      summary: Fetch remote scheduler & rekey configuration flags
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Runtime tuning parameters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schedulerVersion, rekeyMinutes, rekeyBytes, probeIntervalMs, reorderCapMs]
+                properties:
+                  schedulerVersion: { type: string, enum: [v1_wrr, v2_ecf] }
+                  rekeyMinutes: { type: integer }
+                  rekeyBytes: { type: integer }
+                  probeIntervalMs: { type: integer }
+                  reorderCapMs: { type: integer }
+  /v1/telemetry:
+    post:
+      summary: Submit opt-in redacted diagnostics event (never contains IPs, SSIDs, or payloads)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [supportCode, eventType]
+              properties:
+                supportCode: { type: string }
+                eventType: { type: string }
+                appVersion: { type: string }
+                metrics:
+                  type: object
+                  additionalProperties: { type: string }
+      responses:
+        "202":
+          description: Accepted
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    ApiError:
+      description: Uniform NetFuse error envelope (ARCH §12.3)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, retryable]
+                properties:
+                  code:
+                    type: string
+                    enum: [SRV-001, SRV-002, SRV-003, SRV-004, SEC-001, GEN-000]
+                  retryable: { type: boolean }
+                  retryAfterSec: { type: integer, nullable: true }
+                  context:
+                    type: object
+                    additionalProperties: { type: string }
