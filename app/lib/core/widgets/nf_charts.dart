@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
+import 'nf_cards.dart';
 import 'nf_icons.dart';
 
 /// Down-samples any series to at most [maxPoints] (default 240, DS §7.4)
@@ -92,7 +93,10 @@ class NfRangePill extends StatelessWidget {
             children: [
               NfIcon(NfIconData.chevronDown, size: 14, color: nf.textSecondary),
               const SizedBox(width: 6),
-              Text(selected, style: NfType.bodyS(nf.textPrimary, weight: FontWeight.w500)),
+              Text(
+                selected,
+                style: NfType.bodyS(nf.textPrimary, weight: FontWeight.w500),
+              ),
             ],
           ),
         ),
@@ -101,7 +105,8 @@ class NfRangePill extends StatelessWidget {
   }
 }
 
-/// NF-30 · Stepped area chart with start/end markers & dotted guide lines (REF-D1/D2 Sleep Stages & Heart Rate).
+/// NF-30 · Stepped area chart with optional Y-axis state rail, start/end markers,
+/// dotted guide lines, live endpoint beacon, and overflow-safe X-axis ticks.
 class NfStepChart extends StatelessWidget {
   const NfStepChart({
     super.key,
@@ -109,6 +114,7 @@ class NfStepChart extends StatelessWidget {
     required this.xLabels,
     required this.semanticSummary,
     this.maxLevel = 3,
+    this.levelLabels,
     this.accentColor,
     this.height = 148,
     this.showEndMarkers = true,
@@ -120,17 +126,53 @@ class NfStepChart extends StatelessWidget {
   final List<String> xLabels;
   final String semanticSummary;
   final double maxLevel;
+
+  /// Optional Y-axis tier names ordered from bottom (`0`) to top (`maxLevel`),
+  /// e.g. `['Offline', 'Ready', 'Active', 'Bonded']`.
+  final List<String>? levelLabels;
   final Color? accentColor;
   final double height;
   final bool showEndMarkers;
   final int? highlightIndex;
   final String? highlightLabel;
 
+  List<String> _buildVisibleXLabels() {
+    if (xLabels.isEmpty) return const [];
+    final List<String> sampled;
+    if (xLabels.length <= 4) {
+      sampled = List<String>.of(xLabels);
+    } else {
+      final last = xLabels.length - 1;
+      sampled = [
+        xLabels.first,
+        xLabels[(last / 3).round()],
+        xLabels[(last * 2 / 3).round()],
+        xLabels.last,
+      ];
+    }
+
+    // Collapse identical repeated timestamps (e.g. 4x "13:15") into clean start/now endpoints.
+    final distinct = <String>[];
+    for (final lbl in sampled) {
+      if (distinct.isEmpty || distinct.last != lbl) {
+        distinct.add(lbl);
+      }
+    }
+    if (distinct.length == 1 && xLabels.length > 1) {
+      return ['Start', distinct.first];
+    }
+    return distinct;
+  }
+
   @override
   Widget build(BuildContext context) {
     final nf = context.nf;
     final pts = downsampleMinMax(levels);
     final lineColor = accentColor ?? nf.violet;
+    final latestLevel = pts.isNotEmpty ? pts.last.round() : 0;
+    final visibleLabels = _buildVisibleXLabels();
+    final hasRail = levelLabels != null && levelLabels!.length >= 2;
+    const railWidth = 50.0;
 
     return Semantics(
       label: semanticSummary,
@@ -152,27 +194,90 @@ class NfStepChart extends StatelessWidget {
           SizedBox(
             height: height,
             width: double.infinity,
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _NfStepChartPainter(
-                  points: pts,
-                  maxVal: maxLevel,
-                  lineColor: lineColor,
-                  secondaryBand: nf.sky,
-                  gridColor: nf.borderSubtle,
-                  highlightIndex: highlightIndex,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasRail) ...[
+                  SizedBox(
+                    width: railWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = levelLabels!.length - 1; i >= 0; i--)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                levelLabels![i],
+                                maxLines: 1,
+                                style:
+                                    NfType.chipMono(
+                                      i == latestLevel
+                                          ? lineColor
+                                          : nf.textTertiary,
+                                    ).copyWith(
+                                      fontWeight: i == latestLevel
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      letterSpacing: 0.3,
+                                    ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: NfSpace.sm),
+                ],
+                Expanded(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _NfStepChartPainter(
+                        points: pts,
+                        maxVal: maxLevel,
+                        bandCount: hasRail ? levelLabels!.length : 4,
+                        lineColor: lineColor,
+                        secondaryBand: nf.sky,
+                        gridColor: nf.borderSubtle,
+                        highlightIndex: highlightIndex,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
-          const SizedBox(height: NfSpace.xs),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final lbl in xLabels)
-                Text(lbl, style: NfType.labelMono(nf.textTertiary)),
-            ],
-          ),
+          if (visibleLabels.isNotEmpty) ...[
+            const SizedBox(height: NfSpace.sm),
+            Padding(
+              padding: EdgeInsets.only(
+                left: hasRail ? railWidth + NfSpace.sm : 0,
+              ),
+              child: Row(
+                children: [
+                  for (var i = 0; i < visibleLabels.length; i++) ...[
+                    if (i > 0) const SizedBox(width: NfSpace.sm),
+                    Expanded(
+                      child: Text(
+                        visibleLabels[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: i == 0
+                            ? TextAlign.start
+                            : (i == visibleLabels.length - 1
+                                  ? TextAlign.end
+                                  : TextAlign.center),
+                        style: NfType.labelMono(nf.textTertiary),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -203,6 +308,7 @@ class _NfStepChartPainter extends CustomPainter {
   const _NfStepChartPainter({
     required this.points,
     required this.maxVal,
+    required this.bandCount,
     required this.lineColor,
     required this.secondaryBand,
     required this.gridColor,
@@ -211,6 +317,7 @@ class _NfStepChartPainter extends CustomPainter {
 
   final List<double> points;
   final double maxVal;
+  final int bandCount;
   final Color lineColor;
   final Color secondaryBand;
   final Color gridColor;
@@ -219,28 +326,41 @@ class _NfStepChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (points.length < 2) return;
+    const vPad = 10.0;
+    final usableH = math.max(1.0, size.height - vPad * 2);
+
+    double yFor(double v) =>
+        size.height -
+        vPad -
+        ((v / math.max(maxVal, 1.0)).clamp(0.0, 1.0) * usableH);
+
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
 
-    // 3 horizontal dotted guide lines
-    for (var row = 1; row <= 3; row++) {
-      final y = size.height * row / 4;
+    // Horizontal dotted guide lines aligned cleanly to each state tier
+    final tiers = math.max(2, bandCount);
+    for (var tier = 0; tier < tiers; tier++) {
+      final level = (tier / (tiers - 1)) * maxVal;
+      final y = yFor(level);
       for (double x = 0; x < size.width; x += 6) {
-        canvas.drawLine(Offset(x, y), Offset(math.min(x + 2.5, size.width), y), gridPaint);
+        canvas.drawLine(
+          Offset(x, y),
+          Offset(math.min(x + 2.5, size.width), y),
+          gridPaint,
+        );
       }
     }
 
-    final stepW = size.width / (points.length - 1);
+    const rightPad = 5.0;
+    final plotW = math.max(1.0, size.width - rightPad);
+    final stepW = plotW / (points.length - 1);
     final linePath = Path();
     final fillPath = Path();
 
-    double yFor(double v) =>
-        size.height - 8 - ((v / math.max(maxVal, 1.0)).clamp(0.0, 1.0) * (size.height - 16));
-
     final firstY = yFor(points.first);
     linePath.moveTo(0, firstY);
-    fillPath.moveTo(0, size.height);
+    fillPath.moveTo(0, size.height - vPad);
     fillPath.lineTo(0, firstY);
 
     for (var i = 1; i < points.length; i++) {
@@ -252,7 +372,7 @@ class _NfStepChartPainter extends CustomPainter {
       fillPath.lineTo(x, prevY);
       fillPath.lineTo(x, y);
     }
-    fillPath.lineTo(size.width, size.height);
+    fillPath.lineTo(plotW, size.height - vPad);
     fillPath.close();
 
     final fillPaint = Paint()
@@ -260,8 +380,8 @@ class _NfStepChartPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          lineColor.withValues(alpha: 0.28),
-          secondaryBand.withValues(alpha: 0.08),
+          lineColor.withValues(alpha: 0.24),
+          secondaryBand.withValues(alpha: 0.06),
           NfColors.transparent,
         ],
       ).createShader(Offset.zero & size);
@@ -272,16 +392,27 @@ class _NfStepChartPainter extends CustomPainter {
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.1
+        ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+
+    // Live endpoint indicator at latest sample
+    final endX = plotW;
+    final endY = yFor(points.last);
+    canvas.drawCircle(
+      Offset(endX, endY),
+      6.5,
+      Paint()..color = lineColor.withValues(alpha: 0.22),
+    );
+    canvas.drawCircle(Offset(endX, endY), 3.2, Paint()..color = lineColor);
 
     if (highlightIndex != null && highlightIndex! < points.length) {
       final hx = highlightIndex! * stepW;
       final hy = yFor(points[highlightIndex!]);
       canvas.drawLine(
-        Offset(hx, 0),
-        Offset(hx, size.height),
+        Offset(hx, vPad),
+        Offset(hx, size.height - vPad),
         Paint()
           ..color = lineColor
           ..strokeWidth = 1.4,
@@ -292,7 +423,10 @@ class _NfStepChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NfStepChartPainter old) =>
-      old.points != points || old.lineColor != lineColor || old.highlightIndex != highlightIndex;
+      old.points != points ||
+      old.lineColor != lineColor ||
+      old.bandCount != bandCount ||
+      old.highlightIndex != highlightIndex;
 }
 
 /// NF-31 · Smooth gradient area chart (REF-L1/L2 Network Traffic).
@@ -327,17 +461,46 @@ class NfAreaChart extends StatelessWidget {
             width: double.infinity,
             child: RepaintBoundary(
               child: CustomPaint(
-                painter: _NfAreaPainter(points: pts, color: c, isDark: nf.isDark),
+                painter: _NfAreaPainter(
+                  points: pts,
+                  color: c,
+                  isDark: nf.isDark,
+                ),
               ),
             ),
           ),
           const SizedBox(height: NfSpace.xs),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final lbl in xLabels)
-                Text(lbl, style: NfType.labelMono(nf.textTertiary)),
-            ],
+          Builder(
+            builder: (context) {
+              // Cap visible axis labels to at most 4 evenly-spaced entries so live
+              // state timelines with 8..12 transitions never trigger RenderFlex overflow.
+              final List<String> visibleLabels;
+              if (xLabels.length <= 4) {
+                visibleLabels = xLabels;
+              } else {
+                final last = xLabels.length - 1;
+                visibleLabels = [
+                  xLabels.first,
+                  xLabels[(last / 3).round()],
+                  xLabels[(last * 2 / 3).round()],
+                  xLabels.last,
+                ];
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final lbl in visibleLabels)
+                    Flexible(
+                      child: Text(
+                        lbl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NfType.labelMono(nf.textTertiary),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -406,12 +569,41 @@ class _NfAreaPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_NfAreaPainter old) => old.points != points || old.color != color;
+  bool shouldRepaint(_NfAreaPainter old) =>
+      old.points != points || old.color != color;
 }
 
-/// NF-32 · Dual-series interactive scrubber chart (REF-L1/L2 "Resource Performance" 842 Mbps).
-/// Features vertical hatched shading up to scrub point, arrow-capped vertical line,
-/// live top-left readout, square swatches, haptic ticks on gridlines, and 2 s release reset.
+double _niceChartCeiling(double rawMax, {required bool isSpeed}) {
+  if (!isSpeed) {
+    return math.max(rawMax * 1.15, 10.0);
+  }
+  if (rawMax <= 0.005) return 1.0;
+  if (rawMax < 0.08) return 0.1;
+  if (rawMax < 0.4) return 0.5;
+  if (rawMax < 0.85) return 1.0;
+  if (rawMax < 4.2) return 5.0;
+  if (rawMax < 8.5) return 10.0;
+  if (rawMax < 22.0) return 25.0;
+  if (rawMax < 44.0) return 50.0;
+  if (rawMax < 88.0) return 100.0;
+  if (rawMax < 220.0) return 250.0;
+  return (((rawMax * 1.15) / 100.0).ceil() * 100.0).clamp(100.0, 10000.0);
+}
+
+String _formatAxisTick(
+  double val, {
+  required bool isSpeed,
+  required String unit,
+}) {
+  if (!isSpeed) return '${val.round()} $unit';
+  final f = formatLiveSpeed(val);
+  return '${f.value} ${f.unit}';
+}
+
+/// NF-32 · Dual-series interactive scrubber chart (REF-L1/L2 "Resource Performance").
+/// Features dynamic engineering Y-axis scaling, smooth curves with soft area wash,
+/// vertical hatched shading & arrow-capped scrub cursor on drag, calm idle hint,
+/// haptic gridline detents, and 2 s release reset.
 class NfDualChart extends StatefulWidget {
   const NfDualChart({
     super.key,
@@ -422,7 +614,7 @@ class NfDualChart extends StatefulWidget {
     this.outboundLabel = 'Upload',
     this.timeframeLabel = 'Last 24 hours',
     this.unit = 'Mbps',
-    this.height = 176,
+    this.height = 172,
     this.onScrubChanged,
   });
 
@@ -489,8 +681,27 @@ class _NfDualChartState extends State<NfDualChart> {
     final inPts = _inPts;
     final outPts = _outPts;
     final idx = _scrubIdx ?? (inPts.isNotEmpty ? inPts.length - 1 : 0);
-    final readout = inPts.isNotEmpty ? inPts[idx.clamp(0, inPts.length - 1)] : 0.0;
-    final outReadout = outPts.isNotEmpty ? outPts[idx.clamp(0, outPts.length - 1)] : 0.0;
+    final readout = inPts.isNotEmpty
+        ? inPts[idx.clamp(0, inPts.length - 1)]
+        : 0.0;
+    final outReadout = outPts.isNotEmpty
+        ? outPts[idx.clamp(0, outPts.length - 1)]
+        : 0.0;
+
+    final isSpeedUnit = widget.unit == 'Mbps';
+    final inFmt = isSpeedUnit ? formatLiveSpeed(readout) : null;
+    final outFmt = isSpeedUnit ? formatLiveSpeed(outReadout) : null;
+    final primaryValue = inFmt?.value ?? readout.round().toString();
+    final primaryUnit = inFmt?.unit ?? widget.unit;
+
+    final allPts = [...inPts, ...outPts];
+    final rawPeak = allPts.isEmpty ? 0.0 : allPts.reduce(math.max);
+    final isIdle = isSpeedUnit && rawPeak <= 0.0005;
+    final maxV = _niceChartCeiling(rawPeak, isSpeed: isSpeedUnit);
+    final peakFmt = isSpeedUnit && rawPeak > 0.005
+        ? formatLiveSpeed(rawPeak)
+        : null;
+    final isScrubbing = _scrubIdx != null;
 
     return Semantics(
       label: widget.semanticSummary,
@@ -498,58 +709,199 @@ class _NfDualChartState extends State<NfDualChart> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                readout.round().toString(),
-                key: const ValueKey<String>('dual-chart-readout'),
-                textScaler: NfType.clampedNumeralScaler(context),
-                style: NfType.numberL(nf.textNumeral),
-              ),
-              const SizedBox(width: NfSpace.xs),
-              Text(widget.unit, style: NfType.labelMono(nf.textSecondary)),
-              if (_scrubIdx != null) ...[
-                const SizedBox(width: NfSpace.md),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: nf.surface4,
-                    borderRadius: NfRadius.brXs,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    primaryValue,
+                    key: const ValueKey<String>('dual-chart-readout'),
+                    textScaler: NfType.clampedNumeralScaler(context),
+                    style: NfType.numberL(nf.textNumeral, size: 30),
                   ),
-                  child: Text(
-                    '↓${readout.toStringAsFixed(0)}  ↑${outReadout.toStringAsFixed(0)}',
-                    style: NfType.labelMono(nf.textPrimary),
+                  const SizedBox(width: 5),
+                  Text(primaryUnit, style: NfType.labelMono(nf.textSecondary)),
+                ],
+              ),
+              const SizedBox(width: NfSpace.md),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: AnimatedContainer(
+                      duration: NfMotion.effective(context, NfMotion.instant),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isScrubbing ? 10 : 4,
+                        vertical: isScrubbing ? 4 : 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isScrubbing ? nf.surface3 : NfColors.transparent,
+                        borderRadius: NfRadius.brSm,
+                        border: isScrubbing
+                            ? Border.all(color: nf.borderStrong)
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: nf.inbound,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isSpeedUnit
+                                ? '↓ ${inFmt!.value} ${inFmt.unit}'
+                                : '↓ ${readout.toStringAsFixed(0)}',
+                            style: NfType.labelMono(
+                              isScrubbing ? nf.textPrimary : nf.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: NfSpace.md),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: nf.outbound,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isSpeedUnit
+                                ? '↑ ${outFmt!.value} ${outFmt.unit}'
+                                : '↑ ${outReadout.toStringAsFixed(0)}',
+                            style: NfType.labelMono(
+                              isScrubbing ? nf.textPrimary : nf.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ],
+              ),
             ],
           ),
-          const SizedBox(height: NfSpace.sm),
+          const SizedBox(height: NfSpace.md),
           LayoutBuilder(
             builder: (context, constraints) {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: (d) => _updateScrub(d.localPosition.dx, constraints.maxWidth),
-                onHorizontalDragUpdate: (d) => _updateScrub(d.localPosition.dx, constraints.maxWidth),
+                onHorizontalDragStart: (d) =>
+                    _updateScrub(d.localPosition.dx, constraints.maxWidth),
+                onHorizontalDragUpdate: (d) =>
+                    _updateScrub(d.localPosition.dx, constraints.maxWidth),
                 onHorizontalDragEnd: (_) => _scheduleRelease(),
-                onLongPressMoveUpdate: (d) => _updateScrub(d.localPosition.dx, constraints.maxWidth),
+                onLongPressMoveUpdate: (d) =>
+                    _updateScrub(d.localPosition.dx, constraints.maxWidth),
                 onLongPressEnd: (_) => _scheduleRelease(),
                 child: SizedBox(
                   height: widget.height,
                   width: double.infinity,
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _NfDualChartPainter(
-                        inbound: inPts,
-                        outbound: outPts,
-                        inboundColor: nf.inbound,
-                        outboundColor: nf.outbound,
-                        gridColor: nf.borderSubtle,
-                        scrubIndex: _scrubIdx ?? (inPts.length - 1).clamp(0, 999),
-                        isScrubbing: _scrubIdx != null,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _NfDualChartPainter(
+                              inbound: inPts,
+                              outbound: outPts,
+                              maxV: maxV,
+                              inboundColor: nf.inbound,
+                              outboundColor: nf.outbound,
+                              gridColor: nf.borderSubtle,
+                              isDark: nf.isDark,
+                              scrubIndex:
+                                  _scrubIdx ?? (inPts.length - 1).clamp(0, 999),
+                              isScrubbing: isScrubbing,
+                              isIdle: isIdle,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (!isIdle) ...[
+                        Positioned(
+                          right: 12,
+                          top: 0,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: nf.surface1.withValues(alpha: 0.86),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                _formatAxisTick(
+                                  maxV,
+                                  isSpeed: isSpeedUnit,
+                                  unit: widget.unit,
+                                ),
+                                style: NfType.chipMono(nf.textTertiary)
+                                    .copyWith(letterSpacing: 0.2),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 12,
+                          top: (14.0 + (widget.height - 22.0) * 0.5) - 16.0,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: nf.surface1.withValues(alpha: 0.86),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                _formatAxisTick(
+                                  maxV / 2,
+                                  isSpeed: isSpeedUnit,
+                                  unit: widget.unit,
+                                ),
+                                style: NfType.chipMono(nf.textTertiary)
+                                    .copyWith(letterSpacing: 0.2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (isIdle && !isScrubbing)
+                        Center(
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: NfSpace.md,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: nf.surface2.withValues(alpha: 0.85),
+                                borderRadius: NfRadius.brPill,
+                                border: Border.all(color: nf.borderSubtle),
+                              ),
+                              child: Text(
+                                'Idle · Waiting for traffic',
+                                style: NfType.labelMono(nf.textTertiary),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               );
@@ -561,8 +913,18 @@ class _NfDualChartState extends State<NfDualChart> {
               _LegendSwatch(color: nf.inbound, label: widget.inboundLabel),
               const SizedBox(width: NfSpace.lg),
               _LegendSwatch(color: nf.outbound, label: widget.outboundLabel),
-              const Spacer(),
-              Text(widget.timeframeLabel, style: NfType.labelMono(nf.textTertiary)),
+              const SizedBox(width: NfSpace.sm),
+              Expanded(
+                child: Text(
+                  peakFmt != null
+                      ? 'Peak ${peakFmt.value} ${peakFmt.unit} · ${widget.timeframeLabel}'
+                      : widget.timeframeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: NfType.labelMono(nf.textTertiary),
+                ),
+              ),
             ],
           ),
         ],
@@ -582,12 +944,21 @@ class _LegendSwatch extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 11,
-          height: 11,
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
         ),
         const SizedBox(width: 6),
-        Text(label, style: NfType.bodyS(context.nf.textPrimary, weight: FontWeight.w500)),
+        Text(
+          label,
+          style: NfType.bodyS(
+            context.nf.textSecondary,
+            weight: FontWeight.w500,
+          ),
+        ),
       ],
     );
   }
@@ -597,116 +968,219 @@ class _NfDualChartPainter extends CustomPainter {
   const _NfDualChartPainter({
     required this.inbound,
     required this.outbound,
+    required this.maxV,
     required this.inboundColor,
     required this.outboundColor,
     required this.gridColor,
+    required this.isDark,
     required this.scrubIndex,
     required this.isScrubbing,
+    required this.isIdle,
   });
 
   final List<double> inbound;
   final List<double> outbound;
+  final double maxV;
   final Color inboundColor;
   final Color outboundColor;
   final Color gridColor;
+  final bool isDark;
   final int scrubIndex;
   final bool isScrubbing;
+  final bool isIdle;
+
+  Path _buildSmoothPath(
+    List<double> pts,
+    double plotW,
+    double Function(double) yFor,
+  ) {
+    final dx = plotW / math.max(1, pts.length - 1);
+    final path = Path()..moveTo(0, yFor(pts.first));
+    for (var i = 0; i < pts.length - 1; i++) {
+      final x0 = i * dx;
+      final y0 = yFor(pts[i]);
+      final x1 = (i + 1) * dx;
+      final y1 = yFor(pts[i + 1]);
+      final midX = (x0 + x1) / 2;
+      path.cubicTo(midX, y0, midX, y1, x1, y1);
+    }
+    return path;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (inbound.length < 2) return;
-    final all = [...inbound, ...outbound];
-    final maxV = math.max(all.reduce(math.max) * 1.15, 10.0);
-    final dx = size.width / (inbound.length - 1);
+    const topPad = 14.0;
+    const bottomPad = 8.0;
+    const rightPad = 5.0;
+    final plotW = math.max(1.0, size.width - rightPad);
+    final plotH = math.max(1.0, size.height - topPad - bottomPad);
+    final baselineY = size.height - bottomPad;
+    final dx = plotW / (inbound.length - 1);
 
-    // Subtle 1 px horizontal + vertical grid (REF-L2)
+    // Subtle horizontal gridlines (4 divisions)
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
-    for (var i = 1; i <= 4; i++) {
-      final y = size.height * i / 5;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    for (var i = 0; i <= 4; i++) {
+      final y = topPad + plotH * (i / 4);
+      if (i == 4) {
+        canvas.drawLine(Offset(0, y), Offset(plotW, y), gridPaint);
+      } else {
+        for (double x = 0; x < plotW; x += 6) {
+          canvas.drawLine(
+            Offset(x, y),
+            Offset(math.min(x + 2.5, plotW), y),
+            gridPaint,
+          );
+        }
+      }
     }
 
-    double yFor(double v) => size.height - 6 - (v / maxV).clamp(0.0, 1.0) * (size.height - 16);
+    double yFor(double v) =>
+        baselineY - (v / math.max(maxV, 0.01)).clamp(0.0, 1.0) * plotH;
 
-    // Vertical hatched lines up to scrub point (REF-L2 signature detail!)
     final clampedScrub = scrubIndex.clamp(0, inbound.length - 1);
     final scrubX = clampedScrub * dx;
-    final hatchPaint = Paint()
-      ..color = inboundColor.withValues(alpha: 0.14)
-      ..strokeWidth = 1.0;
-    for (double x = 2; x <= scrubX; x += 5) {
-      final idxFloat = (x / dx).clamp(0.0, (inbound.length - 1).toDouble());
-      final i0 = idxFloat.floor();
-      final i1 = math.min(i0 + 1, inbound.length - 1);
-      final t = idxFloat - i0;
-      final interpY = yFor(inbound[i0] * (1 - t) + inbound[i1] * t);
-      canvas.drawLine(Offset(x, interpY), Offset(x, size.height), hatchPaint);
+
+    // Soft area gradient under inbound curve (always subtle, never loud)
+    final inPath = _buildSmoothPath(inbound, plotW, yFor);
+    if (!isIdle) {
+      final areaPath = Path.from(inPath)
+        ..lineTo(plotW, baselineY)
+        ..lineTo(0, baselineY)
+        ..close();
+      canvas.drawPath(
+        areaPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              inboundColor.withValues(alpha: isDark ? 0.22 : 0.16),
+              inboundColor.withValues(alpha: 0.02),
+              NfColors.transparent,
+            ],
+            stops: const [0.0, 0.65, 1.0],
+          ).createShader(Rect.fromLTWH(0, topPad, plotW, plotH)),
+      );
     }
 
-    // Draw inbound solid smooth line
-    final inPath = Path()..moveTo(0, yFor(inbound.first));
-    for (var i = 1; i < inbound.length; i++) {
-      inPath.lineTo(i * dx, yFor(inbound[i]));
+    // Vertical hatched hairlines up to scrub point (REF-L2 signature detail during scrub or active flow)
+    if (!isIdle && isScrubbing) {
+      final hatchPaint = Paint()
+        ..color = inboundColor.withValues(alpha: isDark ? 0.16 : 0.14)
+        ..strokeWidth = 1.0;
+      for (double x = 2; x <= scrubX; x += 5) {
+        final idxFloat = (x / dx).clamp(0.0, (inbound.length - 1).toDouble());
+        final i0 = idxFloat.floor();
+        final i1 = math.min(i0 + 1, inbound.length - 1);
+        final t = idxFloat - i0;
+        final interpY = yFor(inbound[i0] * (1 - t) + inbound[i1] * t);
+        canvas.drawLine(Offset(x, interpY), Offset(x, baselineY), hatchPaint);
+      }
     }
+
+    // Draw inbound smooth curve
     canvas.drawPath(
       inPath,
       Paint()
-        ..color = inboundColor
+        ..color = isIdle ? inboundColor.withValues(alpha: 0.45) : inboundColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.1
+        ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
 
-    // Draw outbound line (amber)
+    // Draw outbound smooth curve (amber)
     if (outbound.length >= 2) {
-      final outDx = size.width / (outbound.length - 1);
-      final outPath = Path()..moveTo(0, yFor(outbound.first));
-      for (var i = 1; i < outbound.length; i++) {
-        outPath.lineTo(i * outDx, yFor(outbound[i]));
-      }
+      final outPath = _buildSmoothPath(outbound, plotW, yFor);
       canvas.drawPath(
         outPath,
         Paint()
-          ..color = outboundColor
+          ..color = isIdle
+              ? outboundColor.withValues(alpha: 0.45)
+              : outboundColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
     }
 
-    // Blue arrow-capped vertical scrub line (REF-L1/L2)
-    final markerPaint = Paint()
-      ..color = inboundColor
-      ..strokeWidth = isScrubbing ? 1.8 : 1.3;
-    canvas.drawLine(Offset(scrubX, 6), Offset(scrubX, size.height - 6), markerPaint);
-
-    // Top & bottom small arrow caps
-    final capPaint = Paint()..color = inboundColor;
-    canvas.drawPath(
-      Path()
-        ..moveTo(scrubX, 8)
-        ..lineTo(scrubX - 3.5, 2)
-        ..lineTo(scrubX + 3.5, 2)
-        ..close(),
-      capPaint,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(scrubX, size.height - 8)
-        ..lineTo(scrubX - 3.5, size.height - 2)
-        ..lineTo(scrubX + 3.5, size.height - 2)
-        ..close(),
-      capPaint,
-    );
+    if (isScrubbing) {
+      // Interactive arrow-capped vertical scrub line (REF-L1/L2)
+      final safeScrubX = scrubX
+          .clamp(4.0, math.max(4.0, plotW - 4.0))
+          .toDouble();
+      canvas.drawLine(
+        Offset(safeScrubX, topPad - 4),
+        Offset(safeScrubX, baselineY),
+        Paint()
+          ..color = inboundColor
+          ..strokeWidth = 1.6,
+      );
+      final capPaint = Paint()..color = inboundColor;
+      canvas.drawPath(
+        Path()
+          ..moveTo(safeScrubX, topPad - 2)
+          ..lineTo(safeScrubX - 3.5, topPad - 8)
+          ..lineTo(safeScrubX + 3.5, topPad - 8)
+          ..close(),
+        capPaint,
+      );
+      final inY = yFor(inbound[clampedScrub]);
+      canvas.drawCircle(
+        Offset(safeScrubX, inY),
+        6.0,
+        Paint()..color = inboundColor.withValues(alpha: 0.24),
+      );
+      canvas.drawCircle(
+        Offset(safeScrubX, inY),
+        3.4,
+        Paint()..color = inboundColor,
+      );
+      if (outbound.isNotEmpty) {
+        final outIdx = clampedScrub.clamp(0, outbound.length - 1);
+        final outY = yFor(outbound[outIdx]);
+        canvas.drawCircle(
+          Offset(safeScrubX, outY),
+          3.0,
+          Paint()..color = outboundColor,
+        );
+      }
+    } else if (!isIdle) {
+      // Calm glowing live endpoint beacons at the latest sample
+      final inEndY = yFor(inbound.last);
+      canvas.drawCircle(
+        Offset(plotW, inEndY),
+        6.5,
+        Paint()..color = inboundColor.withValues(alpha: 0.22),
+      );
+      canvas.drawCircle(
+        Offset(plotW, inEndY),
+        3.2,
+        Paint()..color = inboundColor,
+      );
+      if (outbound.isNotEmpty) {
+        final outEndY = yFor(outbound.last);
+        canvas.drawCircle(
+          Offset(plotW, outEndY),
+          2.8,
+          Paint()..color = outboundColor,
+        );
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_NfDualChartPainter old) =>
       old.scrubIndex != scrubIndex ||
       old.isScrubbing != isScrubbing ||
-      old.inbound != inbound;
+      old.maxV != maxV ||
+      old.isIdle != isIdle ||
+      old.inbound != inbound ||
+      old.outbound != outbound;
 }
 
 /// NF-33 · Stacked per-link daily usage bars (7-day or 30-day).
@@ -748,11 +1222,11 @@ class NfUsageBars extends StatelessWidget {
   final double height;
 
   double _valFor(NfUsageBarDay d) => switch (filterTransport) {
-        'wifi' => d.wifiGb,
-        'cellular' => d.cellularGb,
-        'ethernet' => d.ethernetGb,
-        _ => d.totalGb,
-      };
+    'wifi' => d.wifiGb,
+    'cellular' => d.cellularGb,
+    'ethernet' => d.ethernetGb,
+    _ => d.totalGb,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -786,7 +1260,8 @@ class NfUsageBars extends StatelessWidget {
                             day: days[i],
                             maxGb: maxGb,
                             filterTransport: filterTransport,
-                            selected: selectedIndex == i ||
+                            selected:
+                                selectedIndex == i ||
                                 (selectedIndex == null && days[i].isToday),
                             nf: nf,
                             barWidth: days.length > 10 ? 6 : 18,
@@ -837,7 +1312,8 @@ class _StackedBar extends StatelessWidget {
     final showCell = filterTransport == null || filterTransport == 'cellular';
     final showEth = filterTransport == null || filterTransport == 'ethernet';
 
-    final total = (showWifi ? day.wifiGb : 0.0) +
+    final total =
+        (showWifi ? day.wifiGb : 0.0) +
         (showCell ? day.cellularGb : 0.0) +
         (showEth ? day.ethernetGb : 0.0);
     final totalFrac = (total / maxGb).clamp(0.04, 1.0);
@@ -850,25 +1326,27 @@ class _StackedBar extends StatelessWidget {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
           child: SizedBox(
             width: barWidth,
-            child: Column(
-              children: [
-                if (showEth && day.ethernetGb > 0)
-                  Expanded(
-                    flex: math.max(1, (day.ethernetGb * 100).round()),
-                    child: Container(color: nf.linkEthernet),
+            child: total <= 0
+                ? Container(color: nf.surface3)
+                : Column(
+                    children: [
+                      if (showEth && day.ethernetGb > 0)
+                        Expanded(
+                          flex: math.max(1, (day.ethernetGb * 100).round()),
+                          child: Container(color: nf.linkEthernet),
+                        ),
+                      if (showCell && day.cellularGb > 0)
+                        Expanded(
+                          flex: math.max(1, (day.cellularGb * 100).round()),
+                          child: Container(color: nf.linkCellular),
+                        ),
+                      if (showWifi && day.wifiGb > 0)
+                        Expanded(
+                          flex: math.max(1, (day.wifiGb * 100).round()),
+                          child: Container(color: nf.linkWifi),
+                        ),
+                    ],
                   ),
-                if (showCell && day.cellularGb > 0)
-                  Expanded(
-                    flex: math.max(1, (day.cellularGb * 100).round()),
-                    child: Container(color: nf.linkCellular),
-                  ),
-                if (showWifi && day.wifiGb > 0)
-                  Expanded(
-                    flex: math.max(1, (day.wifiGb * 100).round()),
-                    child: Container(color: nf.linkWifi),
-                  ),
-              ],
-            ),
           ),
         ),
       ),
@@ -896,7 +1374,10 @@ class NfSpark extends StatelessWidget {
     return RepaintBoundary(
       child: CustomPaint(
         size: const Size(double.infinity, 24),
-        painter: _NfSparkPainter(points: downsampleMinMax(points, maxPoints: 60), color: c),
+        painter: _NfSparkPainter(
+          points: downsampleMinMax(points, maxPoints: 60),
+          color: c,
+        ),
       ),
     );
   }
@@ -913,33 +1394,57 @@ class _NfSparkPainter extends CustomPainter {
     final maxV = points.reduce(math.max);
     final minV = points.reduce(math.min);
     final span = math.max(maxV - minV, 1.0);
-    final dx = (size.width - 6) / (points.length - 1);
+    final dx = (size.width - 7) / (points.length - 1);
 
-    final path = Path();
-    Offset last = Offset.zero;
-    for (var i = 0; i < points.length; i++) {
+    Offset pt(int i) {
       final norm = (points[i] - minV) / span;
-      final pt = Offset(i * dx, size.height - 4 - norm * (size.height - 8));
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        path.lineTo(pt.dx, pt.dy);
-      }
-      last = pt;
+      return Offset(i * dx, size.height - 4 - norm * (size.height - 8));
     }
+
+    final first = pt(0);
+    final path = Path()..moveTo(first.dx, first.dy);
+    Offset last = first;
+    for (var i = 0; i < points.length - 1; i++) {
+      final p0 = pt(i);
+      final p1 = pt(i + 1);
+      final midX = (p0.dx + p1.dx) / 2;
+      path.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+      last = p1;
+    }
+
+    final fill = Path.from(path)
+      ..lineTo(last.dx, size.height)
+      ..lineTo(first.dx, size.height)
+      ..close();
+
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.22), NfColors.transparent],
+        ).createShader(Offset.zero & size),
+    );
 
     canvas.drawPath(
       path,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.7
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(last, 3.0, Paint()..color = color);
+    canvas.drawCircle(
+      last,
+      4.5,
+      Paint()..color = color.withValues(alpha: 0.28),
+    );
+    canvas.drawCircle(last, 2.6, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_NfSparkPainter old) => old.points != points || old.color != color;
+  bool shouldRepaint(_NfSparkPainter old) =>
+      old.points != points || old.color != color;
 }

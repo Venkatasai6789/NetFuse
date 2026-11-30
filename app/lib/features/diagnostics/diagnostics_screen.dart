@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../core/theme/theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/bridge/bond_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
+import '../../data/diagnostics/diagnostics_sync_service.dart';
 import '../errors/error_presenter_host.dart';
 
 final RegExp _ipv4Re = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
@@ -117,16 +119,17 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               children: [
                 NfGlowCard(
                   kind: heroGlow,
-                  minHeight: 310,
+                  minHeight: 248,
+                  bottomPadding: NfSpace.xl,
                   topAppBar: NfAppBar.title(
                     title: 'Diagnostics',
                     onBack: () => context.pop(),
                   ),
                   child: Column(
                     children: [
-                      const SizedBox(height: NfSpace.sm),
+                      const SizedBox(height: NfSpace.xs),
                       NfTickRing(
-                        diameter: 184,
+                        diameter: 152,
                         value: completed.toDouble(),
                         peak: 5,
                         variant: NfTickRingVariant.arc,
@@ -139,14 +142,14 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                             NfDotNumeral(
                               value: '$completed',
                               hero: false,
-                              fontSize: 48,
+                              fontSize: 42,
                               semanticLabel: '$completed of 5 checks complete',
                             ),
                             Text('of 5', style: NfType.labelMono(nf.textSecondary)),
                           ],
                         ),
                       ),
-                      const SizedBox(height: NfSpace.md),
+                      const SizedBox(height: NfSpace.sm),
                       NfPill(
                         label: hasFail
                             ? 'ISSUE FOUND'
@@ -250,13 +253,29 @@ class _SendDiagnosticsScreenState extends ConsumerState<SendDiagnosticsScreen> {
         .whereType<LinkSnapshot>()
         .where((l) => l.transport == LinkTransport.wifi)
         .map((l) => l.displayName);
+    final appErrors = AppDiagnosticsBuffer.errors
+        .map((e) => '[${e.timestamp}] ${e.code}: ${e.message}')
+        .join('\n');
+    final errorSection = appErrors.isEmpty
+        ? ''
+        : 'App errors:\n${redactDiagnostics(appErrors, ssids: ssids)}\n---\n';
     final clean = 'Support code: $_supportCode\n'
         'App: NetFuse 0.1.0\n'
         'Phase: ${snap.phase.name}\n'
         '---\n'
+        '$errorSection'
         '${redactDiagnostics(raw, ssids: ssids)}';
     if (mounted) {
       setState(() => _redactedPreview = clean);
+    }
+    // Also mirror the exact support code and captured app errors to localhost/LAN receiver if reachable.
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      unawaited(
+        ref.read(diagnosticsSyncProvider.notifier).syncNow(
+              eventType: 'send_diagnostics_preview',
+              overrideSupportCode: _supportCode,
+            ),
+      );
     }
   }
 

@@ -25,12 +25,16 @@ abstract interface class BondHostPort {
   Future<void> openBatterySettings();
   Future<void> openNetworkSettings();
   Future<void> openCaptivePortal(String linkId);
+  Future<void> probeNewLink(LinkTransport transport);
+  Future<void> discoverLinksNow();
   Future<LinkTestResult> testLink(String linkId);
   Future<void> startSelfTest();
   Future<SessionSummaryDto?> getLastSessionSummary();
   Future<String?> getAccessToken();
   Future<void> clearDeviceCredentials();
   Future<String> getRedactedDiagnosticsLog();
+  Future<Map<String, ({int wifiBytes, int cellularBytes, int ethernetBytes, int bluetoothBytes})>>
+      getDailyUsageHistory();
 
   void setUiVisible(bool visible);
   void dispose();

@@ -41,17 +41,18 @@ class FakeBondHostApi implements BondHostPort {
 
   BootState _bootState;
   TunnelSnapshot _latest;
-  SessionSummaryDto? _lastSession = SessionSummaryDto(
-    sessionId: 'sess-prev-01',
-    startedAtMs: DateTime(2026, 11, 29, 17, 15).millisecondsSinceEpoch,
-    durationSec: 2520,
-    avgDownMbps: 142.4,
-    avgUpMbps: 34.8,
-    perLinkBytes: const <String?, int?>{
-      'wifi-1': 920 * 1024 * 1024,
-      'cell-1': 312 * 1024 * 1024,
-    },
-  );
+  SessionSummaryDto? _lastSession;
+  int? _sessionStartMs;
+  final Map<String, int> _sessionStartBytes = {};
+  double _sessionDownSum = 0;
+  double _sessionUpSum = 0;
+  int _sessionSamples = 0;
+  final Map<String, (double down, double up, int rtt)> _baselinePerf = {
+    'wifi-1': (120.4, 18.2, 14),
+    'cell-1': (66.2, 24.1, 31),
+    'eth-1': (240.0, 88.5, 7),
+    'bt-1': (2.4, 0.9, 74),
+  };
 
   bool uiVisible = true;
   bool nextVpnPermissionGranted = true;
@@ -75,7 +76,7 @@ class FakeBondHostApi implements BondHostPort {
     double up = 18.2,
     int rtt = 14,
     double loss = 0.2,
-    int bytesUsedToday = 412 * 1024 * 1024,
+    int bytesUsedToday = 0,
     String displayName = 'Home Wi-Fi 5 GHz',
     int? budgetMb,
     bool compatibilityMode = false,
@@ -106,9 +107,9 @@ class FakeBondHostApi implements BondHostPort {
     double up = 24.1,
     int rtt = 31,
     double loss = 0.8,
-    int bytesUsedToday = 512 * 1024 * 1024,
+    int bytesUsedToday = 0,
     String displayName = 'Jio 5G · Mobile data',
-    int? budgetMb = 1024,
+    int? budgetMb = 1000,
     bool avoidRoaming = true,
     int? wifiThresholdMbps,
   }) =>
@@ -138,7 +139,7 @@ class FakeBondHostApi implements BondHostPort {
     double up = 88.5,
     int rtt = 7,
     double loss = 0.0,
-    int bytesUsedToday = 190 * 1024 * 1024,
+    int bytesUsedToday = 0,
     String displayName = 'USB-C Gigabit Ethernet',
   }) =>
       LinkSnapshot(
@@ -167,7 +168,7 @@ class FakeBondHostApi implements BondHostPort {
     double up = 0.9,
     int rtt = 74,
     double loss = 1.6,
-    int bytesUsedToday = 18 * 1024 * 1024,
+    int bytesUsedToday = 0,
     String displayName = 'Pixel Relay · Bluetooth PAN',
   }) =>
       LinkSnapshot(
@@ -201,7 +202,7 @@ class FakeBondHostApi implements BondHostPort {
         activeServerRttMs: 18,
         bondedRttMs: 0,
         bondedLossPercent: 0,
-        peakDownMbps: 220,
+        peakDownMbps: 0,
         sessionStartedAtMs: null,
         smartModePausedUntilMs: null,
         compatibilityMode: false,
@@ -476,6 +477,130 @@ class FakeBondHostApi implements BondHostPort {
     }
   }
 
+  TunnelSnapshot _recomputeFromLinks({
+    TunnelPhase? forcedPhase,
+    ErrorEvent? error,
+    String? reasonOverride,
+    int? smartPauseUntil,
+    bool idleZero = false,
+  }) {
+    final currentLinks = _latest.links.whereType<LinkSnapshot>().toList();
+    final updatedLinks = <LinkSnapshot>[];
+
+    final aggReady = currentLinks
+        .where((l) => l.role == LinkRole.aggregate && l.state == 'ready')
+        .toList();
+    final backupReady = currentLinks
+        .where((l) => l.role == LinkRole.backupOnly && l.state == 'ready')
+        .toList();
+    final failoverActive = aggReady.isEmpty && backupReady.isNotEmpty;
+
+    for (final l in currentLinks) {
+      final base = _baselinePerf[l.id] ?? (60.0, 15.0, 25);
+      final carriesTraffic = !idleZero &&
+          l.state == 'ready' &&
+          (l.role == LinkRole.aggregate || (failoverActive && l.id == backupReady.first.id));
+      final down = carriesTraffic ? (l.downMbps > 0 ? l.downMbps : base.$1) : 0.0;
+      final up = carriesTraffic ? (l.upMbps > 0 ? l.upMbps : base.$2) : 0.0;
+      final rtt = l.state == 'lost' || l.state == 'blocked'
+          ? 0
+          : (l.rttMs > 0 ? l.rttMs : base.$3);
+      updatedLinks.add(
+        LinkSnapshot(
+          id: l.id,
+          transport: l.transport,
+          role: l.role,
+          state: l.state,
+          downMbps: double.parse(down.toStringAsFixed(1)),
+          upMbps: double.parse(up.toStringAsFixed(1)),
+          rttMs: rtt,
+          lossPercent: l.lossPercent,
+          bytesUsedToday: l.bytesUsedToday,
+          displayName: l.displayName,
+          budgetMb: l.budgetMb,
+          avoidRoaming: l.avoidRoaming,
+          wifiThresholdMbps: l.wifiThresholdMbps,
+          signalLabel: l.signalLabel,
+          compatibilityMode: l.compatibilityMode,
+        ),
+      );
+    }
+
+    final activeCarriers = updatedLinks.where((l) => l.downMbps > 0).toList();
+    double totalDown = 0;
+    double totalUp = 0;
+    int minRtt = 999;
+    double avgLoss = 0;
+    for (final l in activeCarriers) {
+      totalDown += l.downMbps;
+      totalUp += l.upMbps;
+      if (l.rttMs > 0 && l.rttMs < minRtt) minRtt = l.rttMs;
+      avgLoss += l.lossPercent;
+    }
+    if (activeCarriers.isEmpty) minRtt = 0;
+
+    final TunnelPhase phase;
+    final String strategy;
+    final String? strategyReason;
+    if (forcedPhase != null) {
+      phase = forcedPhase;
+      strategy = idleZero
+          ? 'direct'
+          : (activeCarriers.length >= 2 ? 'bonded' : 'best-single');
+      strategyReason = reasonOverride;
+    } else if (idleZero || _latest.phase == TunnelPhase.idle) {
+      phase = TunnelPhase.idle;
+      strategy = 'direct';
+      strategyReason = null;
+    } else if (activeCarriers.isEmpty) {
+      phase = TunnelPhase.failed;
+      strategy = 'direct';
+      strategyReason = reasonOverride ?? 'No usable connections available.';
+    } else if (failoverActive) {
+      phase = TunnelPhase.degraded;
+      strategy = 'best-single';
+      strategyReason = reasonOverride ??
+          'Primary connection unavailable. Rerouted cleanly to ${activeCarriers.first.displayName}.';
+    } else if (activeCarriers.length >= 2) {
+      phase = TunnelPhase.bonded;
+      strategy = 'bonded';
+      strategyReason = reasonOverride ??
+          '${activeCarriers.length} connections healthy and combining speed.';
+    } else if (backupReady.isNotEmpty) {
+      phase = TunnelPhase.bonded;
+      strategy = 'best-single';
+      strategyReason = reasonOverride ??
+          '${activeCarriers.first.displayName} active · ${backupReady.first.displayName} ready for instant backup. Switch Mobile data to Aggregate in Links to combine speeds.';
+    } else {
+      phase = TunnelPhase.singlePath;
+      strategy = 'best-single';
+      strategyReason = reasonOverride ??
+          'Using ${activeCarriers.first.displayName}. Add another connection to combine speed.';
+    }
+
+    final peak = idleZero ? _latest.peakDownMbps : max(_latest.peakDownMbps, totalDown);
+    return TunnelSnapshot(
+      phase: phase,
+      links: updatedLinks,
+      bondedDownMbps: double.parse(totalDown.toStringAsFixed(1)),
+      bondedUpMbps: double.parse(totalUp.toStringAsFixed(1)),
+      strategy: strategy,
+      strategyReason: strategyReason,
+      activeError: error ?? (phase == TunnelPhase.failed ? _latest.activeError : null),
+      activeServerId: selectedServerId,
+      activeServerName: selectedServerName,
+      activeServerRttMs: selectedServerRttMs,
+      bondedRttMs: minRtt == 999 ? 0 : minRtt,
+      bondedLossPercent: activeCarriers.isNotEmpty
+          ? double.parse((avgLoss / activeCarriers.length).toStringAsFixed(1))
+          : 0.0,
+      peakDownMbps: double.parse(peak.toStringAsFixed(1)),
+      sessionStartedAtMs: idleZero ? null : (_sessionStartMs ?? _latest.sessionStartedAtMs),
+      smartModePausedUntilMs: smartPauseUntil ?? _latest.smartModePausedUntilMs,
+      compatibilityMode: updatedLinks.any((l) => l.compatibilityMode),
+    );
+  }
+
   void _startJitterTimer() {
     _jitterTimer?.cancel();
     _jitterTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -485,29 +610,62 @@ class FakeBondHostApi implements BondHostPort {
           _latest.phase != TunnelPhase.degraded) {
         return;
       }
-      final updatedLinks = _latest.links.whereType<LinkSnapshot>().map((l) {
-        if (l.state != 'ready' || l.role == LinkRole.disabled) return l;
-        final dDown = (_random.nextDouble() - 0.48) * 6.4;
-        final dUp = (_random.nextDouble() - 0.48) * 1.8;
+      var budgetTripped = false;
+      final currentLinks = _latest.links.whereType<LinkSnapshot>().toList();
+      final aggReady = currentLinks
+          .where((l) => l.role == LinkRole.aggregate && l.state == 'ready')
+          .toList();
+      final backupReady = currentLinks
+          .where((l) => l.role == LinkRole.backupOnly && l.state == 'ready')
+          .toList();
+      final failoverActive = aggReady.isEmpty && backupReady.isNotEmpty;
+
+      final updatedLinks = currentLinks.map((l) {
+        final base = _baselinePerf[l.id] ?? (60.0, 15.0, 25);
+        final isActiveCarrier = l.state == 'ready' &&
+            (l.role == LinkRole.aggregate ||
+                (failoverActive && l.id == backupReady.first.id));
+        if (!isActiveCarrier) return l;
+
+        final prevDown = l.downMbps > 0 ? l.downMbps : base.$1;
+        final prevUp = l.upMbps > 0 ? l.upMbps : base.$2;
+        final prevRtt = l.rttMs > 0 ? l.rttMs : base.$3;
+        final dDown = (_random.nextDouble() - 0.48) * (base.$1 * 0.09);
+        final dUp = (_random.nextDouble() - 0.48) * (base.$2 * 0.12);
         final dRtt = _random.nextInt(5) - 2;
-        final newDown = (l.downMbps + dDown).clamp(8.0, 320.0);
-        final newUp = (l.upMbps + dUp).clamp(2.0, 95.0);
+        final newDown = (prevDown + dDown).clamp(base.$1 * 0.55, base.$1 * 1.35);
+        final newUp = (prevUp + dUp).clamp(base.$2 * 0.55, base.$2 * 1.35);
+        final newRtt = (prevRtt + dRtt).clamp(5, 180);
         final newBytes = l.bytesUsedToday + (newDown * 62500).round();
+
+        final overBudget = l.budgetMb != null &&
+            l.budgetMb! > 0 &&
+            newBytes >= l.budgetMb! * 1024 * 1024;
+        if (overBudget) {
+          budgetTripped = true;
+        }
+        final sigDbm = -82 - _random.nextInt(8);
+        final sigLabel = switch (l.transport) {
+          LinkTransport.wifi => newDown > 95 ? 'Strong · 5 GHz · WPA3' : 'Good · 5 GHz · WPA3',
+          LinkTransport.cellular => '5G SA · $sigDbm dBm',
+          LinkTransport.ethernet => '1000 Mbps Full Duplex',
+          LinkTransport.bluetooth => 'PAN · Backup link',
+        };
         return LinkSnapshot(
           id: l.id,
           transport: l.transport,
-          role: l.role,
-          state: l.state,
-          downMbps: double.parse(newDown.toStringAsFixed(1)),
-          upMbps: double.parse(newUp.toStringAsFixed(1)),
-          rttMs: (l.rttMs + dRtt).clamp(5, 180),
-          lossPercent: l.lossPercent,
+          role: overBudget ? LinkRole.backupOnly : l.role,
+          state: overBudget ? 'budgetReached' : l.state,
+          downMbps: overBudget ? 0 : double.parse(newDown.toStringAsFixed(1)),
+          upMbps: overBudget ? 0 : double.parse(newUp.toStringAsFixed(1)),
+          rttMs: newRtt,
+          lossPercent: double.parse((l.lossPercent + (_random.nextDouble() - 0.5) * 0.2).clamp(0.0, 2.5).toStringAsFixed(1)),
           bytesUsedToday: newBytes,
           displayName: l.displayName,
           budgetMb: l.budgetMb,
           avoidRoaming: l.avoidRoaming,
           wifiThresholdMbps: l.wifiThresholdMbps,
-          signalLabel: l.signalLabel,
+          signalLabel: sigLabel,
           compatibilityMode: l.compatibilityMode,
         );
       }).toList();
@@ -518,7 +676,7 @@ class FakeBondHostApi implements BondHostPort {
       double avgLoss = 0;
       int activeCount = 0;
       for (final l in updatedLinks) {
-        if (l.state == 'ready' && l.role != LinkRole.disabled) {
+        if (l.state == 'ready' && l.downMbps > 0) {
           totalDown += l.downMbps;
           totalUp += l.upMbps;
           if (l.rttMs > 0 && l.rttMs < minRtt) minRtt = l.rttMs;
@@ -527,15 +685,27 @@ class FakeBondHostApi implements BondHostPort {
         }
       }
       if (activeCount == 0) minRtt = 0;
+
+      if (activeCount > 0) {
+        _sessionDownSum += totalDown;
+        _sessionUpSum += totalUp;
+        _sessionSamples++;
+      }
+
+      final nextPhase = budgetTripped
+          ? (activeCount >= 2 ? TunnelPhase.bonded : TunnelPhase.singlePath)
+          : _latest.phase;
       final peak = max(_latest.peakDownMbps, totalDown);
       _emit(
         TunnelSnapshot(
-          phase: _latest.phase,
+          phase: nextPhase,
           links: updatedLinks,
           bondedDownMbps: double.parse(totalDown.toStringAsFixed(1)),
           bondedUpMbps: double.parse(totalUp.toStringAsFixed(1)),
-          strategy: _latest.strategy,
-          strategyReason: _latest.strategyReason,
+          strategy: activeCount >= 2 ? 'bonded' : 'best-single',
+          strategyReason: budgetTripped
+              ? 'Mobile data reached its daily budget and was paused.'
+              : _latest.strategyReason,
           activeError: _latest.activeError,
           activeServerId: _latest.activeServerId,
           activeServerName: _latest.activeServerName,
@@ -571,35 +741,98 @@ class FakeBondHostApi implements BondHostPort {
     _play([
       (
         0,
-        () => TunnelSnapshot(
-              phase: TunnelPhase.degraded,
-              links: [
-                defaultWifi(state: 'lost', down: 0, up: 0, rtt: 0, loss: 100),
-                defaultCellular(role: LinkRole.aggregate, down: 64.2, up: 20.4),
-              ],
-              bondedDownMbps: 64.2,
-              bondedUpMbps: 20.4,
-              strategy: 'best-single',
-              strategyReason: 'Home Wi-Fi lost. You are still online on mobile data.',
-              activeError: null,
-              activeServerId: selectedServerId,
-              activeServerName: selectedServerName,
-              activeServerRttMs: selectedServerRttMs,
-              bondedRttMs: 31,
-              bondedLossPercent: 0.9,
-              peakDownMbps: 231.0,
-              sessionStartedAtMs: _latest.sessionStartedAtMs,
-              smartModePausedUntilMs: null,
-              compatibilityMode: false,
-            ),
+        () {
+          final dropped = _latest.links.whereType<LinkSnapshot>().map((l) {
+            if (l.transport == LinkTransport.wifi) {
+              return LinkSnapshot(
+                id: l.id,
+                transport: l.transport,
+                role: l.role,
+                state: 'lost',
+                downMbps: 0,
+                upMbps: 0,
+                rttMs: 0,
+                lossPercent: 100,
+                bytesUsedToday: l.bytesUsedToday,
+                displayName: l.displayName,
+                budgetMb: l.budgetMb,
+                avoidRoaming: l.avoidRoaming,
+                wifiThresholdMbps: l.wifiThresholdMbps,
+                signalLabel: 'Signal lost',
+                compatibilityMode: l.compatibilityMode,
+              );
+            }
+            return l;
+          }).toList();
+          _latest = TunnelSnapshot(
+            phase: _latest.phase,
+            links: dropped,
+            bondedDownMbps: _latest.bondedDownMbps,
+            bondedUpMbps: _latest.bondedUpMbps,
+            strategy: _latest.strategy,
+            strategyReason: _latest.strategyReason,
+            activeError: _latest.activeError,
+            activeServerId: _latest.activeServerId,
+            activeServerName: _latest.activeServerName,
+            activeServerRttMs: _latest.activeServerRttMs,
+            bondedRttMs: _latest.bondedRttMs,
+            bondedLossPercent: _latest.bondedLossPercent,
+            peakDownMbps: _latest.peakDownMbps,
+            sessionStartedAtMs: _latest.sessionStartedAtMs,
+            smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+            compatibilityMode: _latest.compatibilityMode,
+          );
+          return _recomputeFromLinks(
+            forcedPhase: TunnelPhase.degraded,
+            reasonOverride: 'Wi-Fi lost. You are still online via failover.',
+          );
+        },
       ),
       (
         6000,
-        () => snapshotForPhase(
-              TunnelPhase.bonded,
-              serverName: selectedServerName,
-              serverRttMs: selectedServerRttMs,
-            ),
+        () {
+          final restored = _latest.links.whereType<LinkSnapshot>().map((l) {
+            if (l.transport == LinkTransport.wifi) {
+              return LinkSnapshot(
+                id: l.id,
+                transport: l.transport,
+                role: l.role,
+                state: 'ready',
+                downMbps: 120.4,
+                upMbps: 18.2,
+                rttMs: 14,
+                lossPercent: 0.2,
+                bytesUsedToday: l.bytesUsedToday,
+                displayName: l.displayName,
+                budgetMb: l.budgetMb,
+                avoidRoaming: l.avoidRoaming,
+                wifiThresholdMbps: l.wifiThresholdMbps,
+                signalLabel: 'Strong · 5 GHz · WPA3',
+                compatibilityMode: l.compatibilityMode,
+              );
+            }
+            return l;
+          }).toList();
+          _latest = TunnelSnapshot(
+            phase: TunnelPhase.degraded,
+            links: restored,
+            bondedDownMbps: _latest.bondedDownMbps,
+            bondedUpMbps: _latest.bondedUpMbps,
+            strategy: _latest.strategy,
+            strategyReason: _latest.strategyReason,
+            activeError: _latest.activeError,
+            activeServerId: _latest.activeServerId,
+            activeServerName: _latest.activeServerName,
+            activeServerRttMs: _latest.activeServerRttMs,
+            bondedRttMs: _latest.bondedRttMs,
+            bondedLossPercent: _latest.bondedLossPercent,
+            peakDownMbps: _latest.peakDownMbps,
+            sessionStartedAtMs: _latest.sessionStartedAtMs,
+            smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+            compatibilityMode: _latest.compatibilityMode,
+          );
+          return _recomputeFromLinks();
+        },
       ),
     ]);
   }
@@ -694,26 +927,25 @@ class FakeBondHostApi implements BondHostPort {
     final existing = _latest.links.whereType<LinkSnapshot>().toList();
     if (existing.any((l) => l.transport == LinkTransport.ethernet)) return;
     existing.add(defaultEthernet());
-    _emit(
-      TunnelSnapshot(
-        phase: _latest.phase == TunnelPhase.idle ? TunnelPhase.idle : TunnelPhase.bonded,
-        links: existing,
-        bondedDownMbps: _latest.phase == TunnelPhase.idle ? 0 : _latest.bondedDownMbps + 210,
-        bondedUpMbps: _latest.phase == TunnelPhase.idle ? 0 : _latest.bondedUpMbps + 72,
-        strategy: _latest.strategy,
-        strategyReason: _latest.strategyReason,
-        activeError: null,
-        activeServerId: _latest.activeServerId,
-        activeServerName: _latest.activeServerName,
-        activeServerRttMs: _latest.activeServerRttMs,
-        bondedRttMs: 9,
-        bondedLossPercent: 0.1,
-        peakDownMbps: max(_latest.peakDownMbps, 396.0),
-        sessionStartedAtMs: _latest.sessionStartedAtMs,
-        smartModePausedUntilMs: _latest.smartModePausedUntilMs,
-        compatibilityMode: _latest.compatibilityMode,
-      ),
+    _latest = TunnelSnapshot(
+      phase: _latest.phase,
+      links: existing,
+      bondedDownMbps: _latest.bondedDownMbps,
+      bondedUpMbps: _latest.bondedUpMbps,
+      strategy: _latest.strategy,
+      strategyReason: _latest.strategyReason,
+      activeError: null,
+      activeServerId: _latest.activeServerId,
+      activeServerName: _latest.activeServerName,
+      activeServerRttMs: _latest.activeServerRttMs,
+      bondedRttMs: _latest.bondedRttMs,
+      bondedLossPercent: _latest.bondedLossPercent,
+      peakDownMbps: _latest.peakDownMbps,
+      sessionStartedAtMs: _latest.sessionStartedAtMs,
+      smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+      compatibilityMode: _latest.compatibilityMode,
     );
+    _emit(_recomputeFromLinks(idleZero: _latest.phase == TunnelPhase.idle));
   }
 
   /// Emits USB-001 (unrecognised USB adapter).
@@ -782,16 +1014,29 @@ class FakeBondHostApi implements BondHostPort {
   Future<void> connect(String serverId) async {
     recordedCalls.add('connect:$serverId');
     selectedServerId = serverId;
+    selectedServerName = switch (serverId) {
+      'in-maa-1' => 'Chennai',
+      'in-bom-1' => 'Mumbai',
+      'sg-sin-1' => 'Singapore',
+      _ => 'Automatic · Chennai',
+    };
+    selectedServerRttMs = switch (serverId) {
+      'in-maa-1' => 18,
+      'in-bom-1' => 24,
+      'sg-sin-1' => 61,
+      _ => 18,
+    };
     if (!_bootState.vpnPermissionGranted) {
       emitError('VPN-001');
       _emit(
-        snapshotForPhase(
-          TunnelPhase.failed,
+        _recomputeFromLinks(
+          forcedPhase: TunnelPhase.failed,
           error: ErrorEvent(
             code: 'VPN-001',
             context: const <String?, String?>{},
             timestampMs: nowFn().millisecondsSinceEpoch,
           ),
+          idleZero: true,
         ),
       );
       return;
@@ -807,27 +1052,52 @@ class FakeBondHostApi implements BondHostPort {
       batteryOptimizationExempt: _bootState.batteryOptimizationExempt,
       simultaneousWifiCellular: _bootState.simultaneousWifiCellular,
     );
+    _sessionStartMs = nowFn().millisecondsSinceEpoch;
+    _sessionDownSum = 0;
+    _sessionUpSum = 0;
+    _sessionSamples = 0;
+    _sessionStartBytes
+      ..clear()
+      ..addEntries(
+        _latest.links
+            .whereType<LinkSnapshot>()
+            .map((l) => MapEntry(l.id, l.bytesUsedToday)),
+      );
+
     _play([
-      (0, () => snapshotForPhase(TunnelPhase.preparing, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
-      (900, () => snapshotForPhase(TunnelPhase.discoveringLinks, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
-      (1800, () => snapshotForPhase(TunnelPhase.handshaking, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
-      (2800, () => snapshotForPhase(TunnelPhase.bonded, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
+      (0, () => _recomputeFromLinks(forcedPhase: TunnelPhase.preparing, idleZero: true)),
+      (700, () => _recomputeFromLinks(forcedPhase: TunnelPhase.discoveringLinks, idleZero: true)),
+      (1400, () => _recomputeFromLinks(forcedPhase: TunnelPhase.handshaking, idleZero: true)),
+      (2100, () => _recomputeFromLinks()),
     ]);
   }
 
   @override
   Future<void> disconnect() async {
     recordedCalls.add('disconnect');
-    _lastSession = SessionSummaryDto(
-      sessionId: 'sess-${nowFn().millisecondsSinceEpoch}',
-      startedAtMs: _latest.sessionStartedAtMs ?? nowFn().millisecondsSinceEpoch - 1800000,
-      durationSec: 1840,
-      avgDownMbps: max(112.4, _latest.bondedDownMbps * 0.88),
-      avgUpMbps: max(28.6, _latest.bondedUpMbps * 0.85),
-      perLinkBytes: {
-        for (final l in _latest.links.whereType<LinkSnapshot>()) l.id: l.bytesUsedToday,
-      },
-    );
+    final nowMs = nowFn().millisecondsSinceEpoch;
+    final startMs = _sessionStartMs ?? _latest.sessionStartedAtMs;
+    if (startMs != null) {
+      final elapsedSec = max(1, ((nowMs - startMs) / 1000).round());
+      final avgDown = _sessionSamples > 0
+          ? _sessionDownSum / _sessionSamples
+          : _latest.bondedDownMbps;
+      final avgUp = _sessionSamples > 0
+          ? _sessionUpSum / _sessionSamples
+          : _latest.bondedUpMbps;
+      _lastSession = SessionSummaryDto(
+        sessionId: 'sess-$nowMs',
+        startedAtMs: startMs,
+        durationSec: elapsedSec,
+        avgDownMbps: double.parse(avgDown.toStringAsFixed(1)),
+        avgUpMbps: double.parse(avgUp.toStringAsFixed(1)),
+        perLinkBytes: {
+          for (final l in _latest.links.whereType<LinkSnapshot>())
+            l.id: max(0, l.bytesUsedToday - (_sessionStartBytes[l.id] ?? 0)),
+        },
+      );
+    }
+    _sessionStartMs = null;
     _bootState = BootState(
       desiredConnected: false,
       serviceAlive: false,
@@ -840,8 +1110,8 @@ class FakeBondHostApi implements BondHostPort {
       simultaneousWifiCellular: _bootState.simultaneousWifiCellular,
     );
     _play([
-      (0, () => snapshotForPhase(TunnelPhase.disconnecting)),
-      (400, buildIdleSnapshot),
+      (0, () => _recomputeFromLinks(forcedPhase: TunnelPhase.disconnecting, idleZero: true)),
+      (350, () => _recomputeFromLinks(forcedPhase: TunnelPhase.idle, idleZero: true)),
     ]);
   }
 
@@ -861,7 +1131,9 @@ class FakeBondHostApi implements BondHostPort {
         id: l.id,
         transport: l.transport,
         role: role,
-        state: role == LinkRole.disabled ? 'ready' : l.state,
+        state: role == LinkRole.disabled
+            ? 'ready'
+            : (l.state == 'budgetReached' ? 'budgetReached' : 'ready'),
         downMbps: role == LinkRole.disabled ? 0 : l.downMbps,
         upMbps: role == LinkRole.disabled ? 0 : l.upMbps,
         rttMs: l.rttMs,
@@ -875,24 +1147,28 @@ class FakeBondHostApi implements BondHostPort {
         compatibilityMode: l.compatibilityMode,
       );
     }).toList();
+    _latest = TunnelSnapshot(
+      phase: _latest.phase,
+      links: updated,
+      bondedDownMbps: _latest.bondedDownMbps,
+      bondedUpMbps: _latest.bondedUpMbps,
+      strategy: _latest.strategy,
+      strategyReason: _latest.strategyReason,
+      activeError: _latest.activeError,
+      activeServerId: _latest.activeServerId,
+      activeServerName: _latest.activeServerName,
+      activeServerRttMs: _latest.activeServerRttMs,
+      bondedRttMs: _latest.bondedRttMs,
+      bondedLossPercent: _latest.bondedLossPercent,
+      peakDownMbps: _latest.peakDownMbps,
+      sessionStartedAtMs: _latest.sessionStartedAtMs,
+      smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+      compatibilityMode: _latest.compatibilityMode,
+    );
     _emit(
-      TunnelSnapshot(
-        phase: _latest.phase,
-        links: updated,
-        bondedDownMbps: _latest.bondedDownMbps,
-        bondedUpMbps: _latest.bondedUpMbps,
-        strategy: _latest.strategy,
-        strategyReason: _latest.strategyReason,
-        activeError: _latest.activeError,
-        activeServerId: _latest.activeServerId,
-        activeServerName: _latest.activeServerName,
-        activeServerRttMs: _latest.activeServerRttMs,
-        bondedRttMs: _latest.bondedRttMs,
-        bondedLossPercent: _latest.bondedLossPercent,
-        peakDownMbps: _latest.peakDownMbps,
-        sessionStartedAtMs: _latest.sessionStartedAtMs,
-        smartModePausedUntilMs: _latest.smartModePausedUntilMs,
-        compatibilityMode: _latest.compatibilityMode,
+      _recomputeFromLinks(
+        idleZero: _latest.phase == TunnelPhase.idle ||
+            _latest.phase == TunnelPhase.disconnecting,
       ),
     );
   }
@@ -908,8 +1184,8 @@ class FakeBondHostApi implements BondHostPort {
         transport: l.transport,
         role: l.role,
         state: stillOver ? 'budgetReached' : (l.state == 'budgetReached' ? 'ready' : l.state),
-        downMbps: l.downMbps,
-        upMbps: l.upMbps,
+        downMbps: stillOver ? 0 : l.downMbps,
+        upMbps: stillOver ? 0 : l.upMbps,
         rttMs: l.rttMs,
         lossPercent: l.lossPercent,
         bytesUsedToday: l.bytesUsedToday,
@@ -921,26 +1197,25 @@ class FakeBondHostApi implements BondHostPort {
         compatibilityMode: l.compatibilityMode,
       );
     }).toList();
-    _emit(
-      TunnelSnapshot(
-        phase: _latest.phase,
-        links: updated,
-        bondedDownMbps: _latest.bondedDownMbps,
-        bondedUpMbps: _latest.bondedUpMbps,
-        strategy: _latest.strategy,
-        strategyReason: _latest.strategyReason,
-        activeError: _latest.activeError,
-        activeServerId: _latest.activeServerId,
-        activeServerName: _latest.activeServerName,
-        activeServerRttMs: _latest.activeServerRttMs,
-        bondedRttMs: _latest.bondedRttMs,
-        bondedLossPercent: _latest.bondedLossPercent,
-        peakDownMbps: _latest.peakDownMbps,
-        sessionStartedAtMs: _latest.sessionStartedAtMs,
-        smartModePausedUntilMs: _latest.smartModePausedUntilMs,
-        compatibilityMode: _latest.compatibilityMode,
-      ),
+    _latest = TunnelSnapshot(
+      phase: _latest.phase,
+      links: updated,
+      bondedDownMbps: _latest.bondedDownMbps,
+      bondedUpMbps: _latest.bondedUpMbps,
+      strategy: _latest.strategy,
+      strategyReason: _latest.strategyReason,
+      activeError: _latest.activeError,
+      activeServerId: _latest.activeServerId,
+      activeServerName: _latest.activeServerName,
+      activeServerRttMs: _latest.activeServerRttMs,
+      bondedRttMs: _latest.bondedRttMs,
+      bondedLossPercent: _latest.bondedLossPercent,
+      peakDownMbps: _latest.peakDownMbps,
+      sessionStartedAtMs: _latest.sessionStartedAtMs,
+      smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+      compatibilityMode: _latest.compatibilityMode,
     );
+    _emit(_recomputeFromLinks(idleZero: _latest.phase == TunnelPhase.idle));
   }
 
   @override
@@ -1060,31 +1335,12 @@ class FakeBondHostApi implements BondHostPort {
       _ => 18,
     };
     if (_latest.phase == TunnelPhase.idle) {
-      _emit(
-        TunnelSnapshot(
-          phase: _latest.phase,
-          links: _latest.links,
-          bondedDownMbps: 0,
-          bondedUpMbps: 0,
-          strategy: _latest.strategy,
-          strategyReason: _latest.strategyReason,
-          activeError: _latest.activeError,
-          activeServerId: selectedServerId,
-          activeServerName: selectedServerName,
-          activeServerRttMs: selectedServerRttMs,
-          bondedRttMs: 0,
-          bondedLossPercent: 0,
-          peakDownMbps: _latest.peakDownMbps,
-          sessionStartedAtMs: null,
-          smartModePausedUntilMs: null,
-          compatibilityMode: false,
-        ),
-      );
+      _emit(_recomputeFromLinks(forcedPhase: TunnelPhase.idle, idleZero: true));
       return;
     }
     _play([
-      (0, () => snapshotForPhase(TunnelPhase.reconnecting, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
-      (2600, () => snapshotForPhase(TunnelPhase.bonded, serverName: selectedServerName, serverRttMs: selectedServerRttMs)),
+      (0, () => _recomputeFromLinks(forcedPhase: TunnelPhase.reconnecting, idleZero: true, reasonOverride: 'Switching region to $selectedServerName…')),
+      (1600, () => _recomputeFromLinks()),
     ]);
   }
 
@@ -1159,6 +1415,107 @@ class FakeBondHostApi implements BondHostPort {
   @override
   Future<void> openCaptivePortal(String linkId) async {
     recordedCalls.add('openCaptivePortal:$linkId');
+    final scaled = (1200 * stepScale).round();
+    Future<void> resolvePortal() async {
+      final updated = _latest.links.whereType<LinkSnapshot>().map((l) {
+        if (l.id != linkId) return l;
+        return LinkSnapshot(
+          id: l.id,
+          transport: l.transport,
+          role: l.role,
+          state: 'ready',
+          downMbps: 84.5,
+          upMbps: 14.2,
+          rttMs: 22,
+          lossPercent: 0.3,
+          bytesUsedToday: l.bytesUsedToday,
+          displayName: l.displayName,
+          budgetMb: l.budgetMb,
+          avoidRoaming: l.avoidRoaming,
+          wifiThresholdMbps: l.wifiThresholdMbps,
+          signalLabel: 'Signed in · 5 GHz',
+          compatibilityMode: l.compatibilityMode,
+        );
+      }).toList();
+      _latest = TunnelSnapshot(
+        phase: _latest.phase,
+        links: updated,
+        bondedDownMbps: _latest.bondedDownMbps,
+        bondedUpMbps: _latest.bondedUpMbps,
+        strategy: _latest.strategy,
+        strategyReason: _latest.strategyReason,
+        activeError: null,
+        activeServerId: _latest.activeServerId,
+        activeServerName: _latest.activeServerName,
+        activeServerRttMs: _latest.activeServerRttMs,
+        bondedRttMs: _latest.bondedRttMs,
+        bondedLossPercent: _latest.bondedLossPercent,
+        peakDownMbps: _latest.peakDownMbps,
+        sessionStartedAtMs: _latest.sessionStartedAtMs,
+        smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+        compatibilityMode: _latest.compatibilityMode,
+      );
+      _emit(_recomputeFromLinks(idleZero: _latest.phase == TunnelPhase.idle));
+    }
+
+    if (scaled <= 0) {
+      await resolvePortal();
+    } else {
+      _scheduledTimers.add(
+        Timer(Duration(milliseconds: scaled), () => unawaited(resolvePortal())),
+      );
+    }
+  }
+
+  @override
+  Future<void> probeNewLink(LinkTransport transport) async {
+    recordedCalls.add('probeNewLink:${transport.name}');
+    final existing = _latest.links.whereType<LinkSnapshot>().toList();
+    if (existing.any((l) => l.transport == transport)) return;
+    final added = switch (transport) {
+      LinkTransport.ethernet => defaultEthernet(
+          down: _latest.phase == TunnelPhase.idle ? 0 : 240.0,
+          up: _latest.phase == TunnelPhase.idle ? 0 : 88.5,
+        ),
+      LinkTransport.bluetooth => defaultBluetooth(
+          down: 0,
+          up: 0,
+        ),
+      LinkTransport.cellular => defaultCellular(
+          id: 'cell-2',
+          displayName: 'Secondary Phone Tether',
+          role: LinkRole.backupOnly,
+          down: 0,
+          up: 0,
+        ),
+      LinkTransport.wifi => defaultWifi(),
+    };
+    existing.add(added);
+    _latest = TunnelSnapshot(
+      phase: _latest.phase,
+      links: existing,
+      bondedDownMbps: _latest.bondedDownMbps,
+      bondedUpMbps: _latest.bondedUpMbps,
+      strategy: _latest.strategy,
+      strategyReason: _latest.strategyReason,
+      activeError: _latest.activeError,
+      activeServerId: _latest.activeServerId,
+      activeServerName: _latest.activeServerName,
+      activeServerRttMs: _latest.activeServerRttMs,
+      bondedRttMs: _latest.bondedRttMs,
+      bondedLossPercent: _latest.bondedLossPercent,
+      peakDownMbps: _latest.peakDownMbps,
+      sessionStartedAtMs: _latest.sessionStartedAtMs,
+      smartModePausedUntilMs: _latest.smartModePausedUntilMs,
+      compatibilityMode: _latest.compatibilityMode,
+    );
+    _emit(_recomputeFromLinks(idleZero: _latest.phase == TunnelPhase.idle));
+  }
+
+  @override
+  Future<void> discoverLinksNow() async {
+    recordedCalls.add('discoverLinksNow');
+    _emit(_recomputeFromLinks(idleZero: _latest.phase == TunnelPhase.idle));
   }
 
   @override
@@ -1178,14 +1535,18 @@ class FakeBondHostApi implements BondHostPort {
   @override
   Future<void> startSelfTest() async {
     recordedCalls.add('startSelfTest');
+    final links = _latest.links.whereType<LinkSnapshot>().toList();
+    final readyLinks = links.where((l) => l.state == 'ready' && l.role != LinkRole.disabled).length;
     final steps = [
       (
         150,
         SelfTestStepEvent(
           stepId: 'links',
-          status: 'pass',
-          detailCode: null,
-          valueText: '2 links online',
+          status: readyLinks > 0 ? 'pass' : 'fail',
+          detailCode: readyLinks > 0 ? null : 'NET-001',
+          valueText: readyLinks > 0
+              ? '$readyLinks ${readyLinks == 1 ? 'connection' : 'connections'} online'
+              : 'No active connections',
         ),
       ),
       (
@@ -1194,7 +1555,9 @@ class FakeBondHostApi implements BondHostPort {
           stepId: 'server',
           status: failNextSelfTest ? 'fail' : 'pass',
           detailCode: failNextSelfTest ? 'SRV-001' : null,
-          valueText: failNextSelfTest ? 'Unreachable' : 'Chennai · 18 ms',
+          valueText: failNextSelfTest
+              ? 'Unreachable'
+              : '$selectedServerName · $selectedServerRttMs ms',
         ),
       ),
       (
@@ -1250,17 +1613,26 @@ class FakeBondHostApi implements BondHostPort {
   @override
   Future<void> clearDeviceCredentials() async {
     recordedCalls.add('clearDeviceCredentials');
+    _lastSession = null;
     await disconnect();
   }
 
   @override
-  Future<String> getRedactedDiagnosticsLog() async => '''
-2026-11-29T18:24:11Z INFO phase=bonded server=in-maa-1 rtt_ms=18 links=2
-2026-11-29T18:24:14Z INFO link=wifi-1 ssid=Home Wi-Fi 5 GHz ip=192.168.1.42 mac=AA:BB:CC:11:22:33 rtt_ms=14 loss=0.2%
-2026-11-29T18:24:14Z INFO link=cell-1 ip=fe80::1a2b:3c4d:5e6f:7788 rtt_ms=31 loss=0.8%
-2026-11-29T18:25:01Z INFO scheduler=ecf mtu=1280 dns=tunnel ipv6=contained
-2026-11-29T18:25:12Z INFO smart_mode=bonded gain_pct=48.2 late_drops=0
-''';
+  Future<String> getRedactedDiagnosticsLog() async {
+    final ts = nowFn().toUtc().toIso8601String();
+    final links = _latest.links.whereType<LinkSnapshot>().toList();
+    final buf = StringBuffer()
+      ..writeln('$ts INFO phase=${_latest.phase.name} server=$selectedServerId rtt_ms=$selectedServerRttMs links=${links.length}');
+    for (final l in links) {
+      buf.writeln('$ts INFO link=${l.id} role=${l.role.name} state=${l.state} down=${l.downMbps}Mbps rtt_ms=${l.rttMs} loss=${l.lossPercent}%');
+    }
+    buf.writeln('$ts INFO scheduler=ecf mtu=1280 dns=tunnel ipv6=contained');
+    return buf.toString();
+  }
+
+  @override
+  Future<Map<String, ({int wifiBytes, int cellularBytes, int ethernetBytes, int bluetoothBytes})>>
+      getDailyUsageHistory() async => const {};
 
   @override
   void setUiVisible(bool visible) {

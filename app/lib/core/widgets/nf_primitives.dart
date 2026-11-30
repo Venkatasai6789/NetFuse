@@ -251,9 +251,9 @@ class _NfButtonState extends State<NfButton> {
                     height: visualHeight,
                     width: widget.expand ? double.infinity : null,
                     padding: EdgeInsets.symmetric(
-                      horizontal: widget.size == NfButtonSize.small
-                          ? NfSpace.lg
-                          : NfSpace.xl,
+                      horizontal: widget.size == NfButtonSize.large
+                          ? NfSpace.xl
+                          : NfSpace.lg,
                     ),
                     decoration: BoxDecoration(
                       color: bg,
@@ -466,7 +466,9 @@ class NfTabBar extends StatelessWidget {
           decoration: BoxDecoration(
             color: nf.tabBarBg,
             borderRadius: NfRadius.brPill,
-            border: Border.all(color: nf.tabBarBorder),
+            border: Border.all(
+              color: nf.isDark ? nf.borderHighlight : nf.tabBarBorder,
+            ),
             boxShadow: nf.isDark
                 ? null
                 : [
@@ -482,42 +484,53 @@ class NfTabBar extends StatelessWidget {
             builder: (context, constraints) {
               final slotWidth = constraints.maxWidth / items.length;
               final activeColor = nf.isDark ? nf.primary : NfColors.obsidian.primary;
+              final activePlateFill = nf.isDark
+                  ? nf.primaryContainer
+                  : activeColor.withValues(alpha: 0.16);
+
               return Stack(
                 children: [
-                  // Sliding glowing top notch & downward light cone (REF-L1)
+                  if (nf.isDark)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(gradient: nf.glassTopHighlight),
+                        ),
+                      ),
+                    ),
+                  // Machined sliding active pill plate (non-AI hardware craft, zero spotlight cone)
                   AnimatedPositioned(
                     duration: reduce ? Duration.zero : NfMotion.base,
                     curve: NfMotion.standard,
-                    left: currentIndex * slotWidth + (slotWidth - 36) / 2,
+                    left: currentIndex * slotWidth + 6,
+                    top: 6,
+                    bottom: 6,
+                    width: (slotWidth - 12).clamp(24.0, double.infinity),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: activePlateFill,
+                        borderRadius: NfRadius.brPill,
+                        border: Border.all(
+                          color: activeColor.withValues(alpha: 0.28),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Crisp 14x2 dp top registration mark aligned above active pill
+                  AnimatedPositioned(
+                    duration: reduce ? Duration.zero : NfMotion.base,
+                    curve: NfMotion.standard,
+                    left: currentIndex * slotWidth + (slotWidth - 16) / 2,
                     top: 0,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 3,
-                          decoration: BoxDecoration(
-                            color: activeColor,
-                            borderRadius: const BorderRadius.vertical(
-                              bottom: Radius.circular(3),
-                            ),
-                          ),
+                    child: Container(
+                      width: 16,
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        color: activeColor,
+                        borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.circular(2),
                         ),
-                        Container(
-                          width: 36,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                activeColor.withValues(alpha: 0.24),
-                                NfColors.transparent,
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                   Row(
@@ -552,7 +565,7 @@ class NfTabBar extends StatelessWidget {
   }
 }
 
-class _TabSlot extends StatelessWidget {
+class _TabSlot extends StatefulWidget {
   const _TabSlot({
     required this.item,
     required this.selected,
@@ -570,57 +583,76 @@ class _TabSlot extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_TabSlot> createState() => _TabSlotState();
+}
+
+class _TabSlotState extends State<_TabSlot> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final color = selected ? activeColor : inactiveColor;
+    final nf = context.nf;
+    final activeTextColor = nf.isDark ? nf.textPrimary : NfColors.pureWhite;
+    final iconColor = widget.selected ? widget.activeColor : widget.inactiveColor;
+    final labelColor = widget.selected ? activeTextColor : widget.inactiveColor;
+
     return Semantics(
       button: true,
-      selected: selected,
-      label: item.showBadge ? '${item.label}, needs attention' : item.label,
+      selected: widget.selected,
+      label: widget.item.showBadge ? '${widget.item.label}, needs attention' : widget.item.label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
         child: SizedBox(
           height: NfSpace.tabBarHeight,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  NfIcon(
-                    selected ? item.activeIcon : item.icon,
-                    size: 22,
-                    color: color,
-                  ),
-                  if (item.showBadge)
-                    Positioned(
-                      right: -4,
-                      top: -2,
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: activeColor,
+          child: AnimatedScale(
+            scale: _pressed ? 0.94 : 1.0,
+            duration: NfMotion.effective(context, NfMotion.instant),
+            curve: NfMotion.standard,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    NfIcon(
+                      widget.selected ? widget.item.activeIcon : widget.item.icon,
+                      size: 21,
+                      color: iconColor,
+                    ),
+                    if (widget.item.showBadge)
+                      Positioned(
+                        right: -4,
+                        top: -2,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: widget.activeColor,
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-              if (!hideLabel) ...[
-                const SizedBox(height: 4),
-                Text(
-                  item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: NfType.clampedNumeralScaler(context),
-                  style: NfType.bodyS(
-                    color,
-                    weight: selected ? FontWeight.w500 : FontWeight.w400,
-                  ).copyWith(fontSize: 11),
+                  ],
                 ),
+                if (!widget.hideLabel) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    widget.item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: NfType.clampedNumeralScaler(context),
+                    style: NfType.bodyS(
+                      labelColor,
+                      weight: widget.selected ? FontWeight.w600 : FontWeight.w400,
+                    ).copyWith(fontSize: 11),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

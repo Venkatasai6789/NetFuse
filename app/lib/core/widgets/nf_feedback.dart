@@ -162,6 +162,7 @@ class NfBottomSheet extends StatelessWidget {
     final nf = context.nf;
     return showModalBottomSheet<T>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       isDismissible: isDismissible,
       enableDrag: isDismissible,
@@ -230,7 +231,7 @@ class NfBottomSheet extends StatelessWidget {
                   label: primaryLabel!,
                   size: NfButtonSize.large,
                   expand: true,
-                  onPressed: onPrimary,
+                  onPressed: onPrimary ?? () => Navigator.of(context, rootNavigator: true).maybePop(),
                 ),
               ],
               if (secondaryLabel != null) ...[
@@ -476,7 +477,12 @@ class NfToastBar extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(message, style: NfType.bodyM(nf.textPrimary)),
+              child: Text(
+                message,
+                style: NfType.bodyM(nf.textPrimary).copyWith(
+                  decoration: TextDecoration.none,
+                ),
+              ),
             ),
             if (undoLabel != null && onUndo != null) ...[
               const SizedBox(width: NfSpace.sm),
@@ -524,6 +530,7 @@ class NfDialog extends StatelessWidget {
     final nf = context.nf;
     return showDialog<bool>(
       context: context,
+      useRootNavigator: true,
       barrierColor: nf.scrim,
       builder: (ctx) => NfDialog(
         title: title,

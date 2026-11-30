@@ -111,27 +111,34 @@ class AppBootState {
       );
 }
 
+/// Normalizes an onboarding `:step` slug to a valid step in [onboardingStepOrder].
+String normalizeOnboardingStep(String? step) {
+  if (step != null && onboardingStepOrder.contains(step)) {
+    return step;
+  }
+  return onboardingStepOrder.first;
+}
+
 /// Pure redirect function implementing every row of NAV §2.3.
 String? resolveAppRedirect(AppBootState boot, String location) {
   if (location == '/gallery') return null; // Debug-only component gallery
   if (boot.loading) {
     return location == '/splash' ? null : '/splash';
   }
-  if (boot.crashMarker && location != '/recovery/crash') {
-    return '/recovery/crash';
+  if (boot.crashMarker) {
+    return location == '/recovery/crash' ? null : '/recovery/crash';
   }
-  if (!boot.onboardingDone && !location.startsWith('/onboarding')) {
-    return '/onboarding/${boot.onboardingStep}';
+  final safeStep = normalizeOnboardingStep(boot.onboardingStep);
+  if (!boot.onboardingDone) {
+    return location.startsWith('/onboarding') ? null : '/onboarding/$safeStep';
   }
-  if (boot.onboardingDone &&
-      boot.desiredConnected &&
+  if (boot.desiredConnected &&
       !boot.serviceAlive &&
-      !boot.killedDismissed &&
-      location != '/recovery/killed') {
-    return '/recovery/killed';
+      !boot.killedDismissed) {
+    return location == '/recovery/killed' ? null : '/recovery/killed';
   }
-  if (location == '/splash') {
-    return boot.onboardingDone ? '/home' : '/onboarding/${boot.onboardingStep}';
+  if (location == '/splash' || location == '/' || location.isEmpty) {
+    return '/home';
   }
   return null;
 }
@@ -144,7 +151,12 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   final SettingsRepository _repo;
 
   Future<void> _load() async {
-    state = await _repo.load();
+    try {
+      final loaded = await _repo.load();
+      if (mounted) state = loaded;
+    } on Object {
+      // Headless unit tests without SharedPreferences plugin stay on default AppSettings.
+    }
   }
 
   Future<void> update(AppSettings Function(AppSettings cur) transform) async {
@@ -195,10 +207,12 @@ class BootStateNotifier extends StateNotifier<AppBootState> {
   }
 
   Future<void> setOnboardingStep(String step) async {
+    final normalized = normalizeOnboardingStep(step);
+    if (state.onboardingStep == normalized) return;
     await _ref
         .read(appSettingsProvider.notifier)
-        .update((s) => s.copyWith(onboardingStep: step));
-    state = state.copyWith(onboardingStep: step);
+        .update((s) => s.copyWith(onboardingStep: normalized));
+    state = state.copyWith(onboardingStep: normalized);
   }
 
   Future<void> completeOnboarding({bool sampleData = false}) async {

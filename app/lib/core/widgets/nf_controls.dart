@@ -72,8 +72,9 @@ class _NfSwitchState extends State<NfSwitch> {
                 child: AnimatedAlign(
                   duration: NfMotion.effective(context, NfMotion.quick),
                   curve: NfMotion.standard,
-                  alignment:
-                      widget.value ? Alignment.centerRight : Alignment.centerLeft,
+                  alignment: widget.value
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
                   child: AnimatedContainer(
                     duration: NfMotion.effective(context, NfMotion.instant),
                     width: thumbSize,
@@ -100,10 +101,16 @@ class _NfSwitchState extends State<NfSwitch> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.label!, style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500)),
+              Text(
+                widget.label!,
+                style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+              ),
               if (widget.supportingText != null) ...[
                 const SizedBox(height: NfSpace.xxs),
-                Text(widget.supportingText!, style: NfType.bodyS(nf.textSecondary)),
+                Text(
+                  widget.supportingText!,
+                  style: NfType.bodyS(nf.textSecondary),
+                ),
               ],
             ],
           ),
@@ -118,11 +125,7 @@ class _NfSwitchState extends State<NfSwitch> {
 /// NF-41 · 3-segment pill control for LinkRole (Aggregate | Backup | Off).
 @immutable
 class NfSegmentOption<T> {
-  const NfSegmentOption({
-    required this.value,
-    required this.label,
-    this.icon,
-  });
+  const NfSegmentOption({required this.value, required this.label, this.icon});
 
   final T value;
   final String label;
@@ -146,7 +149,9 @@ class NfSegmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nf = context.nf;
-    final activeIdx = options.indexWhere((o) => o.value == selected).clamp(0, options.length - 1);
+    final activeIdx = options
+        .indexWhere((o) => o.value == selected)
+        .clamp(0, options.length - 1);
 
     return Opacity(
       opacity: pending ? 0.65 : 1.0,
@@ -154,7 +159,7 @@ class NfSegmented<T> extends StatelessWidget {
         height: NfSpace.minTapTarget,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: nf.surface2,
+          color: nf.isDark ? nf.surface2 : nf.surface3.withValues(alpha: 0.72),
           borderRadius: NfRadius.brPill,
           border: Border.all(color: nf.borderDefault),
         ),
@@ -174,9 +179,22 @@ class NfSegmented<T> extends StatelessWidget {
                   width: slotW,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: nf.primaryContainer,
+                      color: nf.isDark ? nf.primaryContainer : nf.surface1,
                       borderRadius: NfRadius.brPill,
-                      border: Border.all(color: nf.primary),
+                      border: Border.all(
+                        color: nf.isDark
+                            ? nf.primary.withValues(alpha: 0.75)
+                            : nf.primary.withValues(alpha: 0.45),
+                      ),
+                      boxShadow: nf.isDark
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: nf.lightCardShadow,
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                     ),
                   ),
                 ),
@@ -222,7 +240,9 @@ class NfSegmented<T> extends StatelessWidget {
                                         opt.value == selected
                                             ? nf.primary
                                             : nf.textSecondary,
-                                        weight: FontWeight.w500,
+                                        weight: opt.value == selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
                                       ),
                                     ),
                                   ),
@@ -243,7 +263,8 @@ class NfSegmented<T> extends StatelessWidget {
   }
 }
 
-/// NF-42 · Data budget slider with 100 MB detents, haptics, Doto readout, and "No limit" at max.
+/// NF-42 · Data budget slider with 100 MB detents, haptics, precision tabular readout,
+/// subtle detent ticks, tactile dragging thumb, and optional "No limit" at max.
 /// Zero stock Material Slider in the render tree.
 class NfSlider extends StatefulWidget {
   const NfSlider({
@@ -256,6 +277,8 @@ class NfSlider extends StatefulWidget {
     this.stepMb = 100,
     this.allowNoLimit = true,
     this.label = 'Daily data budget',
+    this.showHeader = true,
+    this.endLabel,
   });
 
   /// `null` means "No limit" (far right position when [allowNoLimit] is true).
@@ -267,6 +290,8 @@ class NfSlider extends StatefulWidget {
   final int stepMb;
   final bool allowNoLimit;
   final String label;
+  final bool showHeader;
+  final String? endLabel;
 
   @override
   State<NfSlider> createState() => _NfSliderState();
@@ -274,6 +299,7 @@ class NfSlider extends StatefulWidget {
 
 class _NfSliderState extends State<NfSlider> {
   late int _currentStep;
+  bool _isDragging = false;
   int get _totalNumericSteps => (widget.maxMb - widget.minMb) ~/ widget.stepMb;
   int get _maxStep => _totalNumericSteps + (widget.allowNoLimit ? 1 : 0);
 
@@ -286,7 +312,12 @@ class _NfSliderState extends State<NfSlider> {
   @override
   void didUpdateWidget(NfSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.valueMb != widget.valueMb) {
+    if (!_isDragging &&
+        (oldWidget.valueMb != widget.valueMb ||
+            oldWidget.minMb != widget.minMb ||
+            oldWidget.maxMb != widget.maxMb ||
+            oldWidget.stepMb != widget.stepMb ||
+            oldWidget.allowNoLimit != widget.allowNoLimit)) {
       _currentStep = _stepFromValue(widget.valueMb);
     }
   }
@@ -308,12 +339,18 @@ class _NfSliderState extends State<NfSlider> {
     final nextStep = (ratio * _maxStep).round().clamp(0, _maxStep);
     if (nextStep != _currentStep) {
       final delta = (nextStep - _currentStep).abs();
-      _currentStep = nextStep;
+      setState(() => _currentStep = nextStep);
       for (var i = 0; i < delta; i++) {
         unawaited(NfHaptics.detent());
       }
       widget.onChanged(_valueFromStep(_currentStep));
     }
+  }
+
+  void _finishDrag() {
+    if (!_isDragging) return;
+    setState(() => _isDragging = false);
+    widget.onChangeEnd?.call(_valueFromStep(_currentStep));
   }
 
   String _formatReadout(int? mb) {
@@ -330,13 +367,20 @@ class _NfSliderState extends State<NfSlider> {
     final nf = context.nf;
     final mb = _valueFromStep(_currentStep);
     final ratio = _maxStep == 0 ? 0.0 : _currentStep / _maxStep;
+    final rightBoundLabel =
+        widget.endLabel ??
+        (widget.allowNoLimit ? 'No limit' : '${widget.maxMb ~/ 1000} GB');
 
     return Semantics(
       slider: true,
       label: widget.label,
       value: _formatReadout(mb),
-      increasedValue: _formatReadout(_valueFromStep((_currentStep + 1).clamp(0, _maxStep))),
-      decreasedValue: _formatReadout(_valueFromStep((_currentStep - 1).clamp(0, _maxStep))),
+      increasedValue: _formatReadout(
+        _valueFromStep((_currentStep + 1).clamp(0, _maxStep)),
+      ),
+      decreasedValue: _formatReadout(
+        _valueFromStep((_currentStep - 1).clamp(0, _maxStep)),
+      ),
       onIncrease: () {
         if (_currentStep < _maxStep) {
           setState(() => _currentStep++);
@@ -358,25 +402,51 @@ class _NfSliderState extends State<NfSlider> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(widget.label, style: NfType.bodyS(nf.textSecondary)),
-              Text(
-                _formatReadout(mb),
-                textScaler: NfType.clampedNumeralScaler(context),
-                style: NfType.displayMetric(nf.textNumeral, size: 28),
-              ),
-            ],
-          ),
-          const SizedBox(height: NfSpace.sm),
+          if (widget.showHeader) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NfType.bodyM(
+                      nf.textSecondary,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: NfSpace.sm),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      _formatReadout(mb),
+                      maxLines: 1,
+                      textScaler: NfType.clampedNumeralScaler(context),
+                      style: NfType.numberL(
+                        mb == null ? nf.primary : nf.textNumeral,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: NfSpace.xs),
+          ],
           LayoutBuilder(
             builder: (context, constraints) {
               const thumbRadius = 12.0;
-              final usableW = (constraints.maxWidth - thumbRadius * 2).clamp(1.0, double.infinity);
+              final usableW = (constraints.maxWidth - thumbRadius * 2).clamp(
+                1.0,
+                double.infinity,
+              );
               final thumbCenter = thumbRadius + ratio * usableW;
+              final thumbDiameter = _isDragging ? 26.0 : 22.0;
+
               return GestureDetector(
                 key: const ValueKey<String>('nf-slider-track'),
                 behavior: HitTestBehavior.opaque,
@@ -384,52 +454,102 @@ class _NfSliderState extends State<NfSlider> {
                   _updateFromLocalX(d.localPosition.dx - thumbRadius, usableW);
                   widget.onChangeEnd?.call(_valueFromStep(_currentStep));
                 },
-                onHorizontalDragStart: (d) =>
-                    _updateFromLocalX(d.localPosition.dx - thumbRadius, usableW),
-                onHorizontalDragUpdate: (d) =>
-                    _updateFromLocalX(d.localPosition.dx - thumbRadius, usableW),
-                onHorizontalDragEnd: (_) =>
-                    widget.onChangeEnd?.call(_valueFromStep(_currentStep)),
+                onHorizontalDragStart: (d) {
+                  setState(() => _isDragging = true);
+                  _updateFromLocalX(d.localPosition.dx - thumbRadius, usableW);
+                },
+                onHorizontalDragUpdate: (d) => _updateFromLocalX(
+                  d.localPosition.dx - thumbRadius,
+                  usableW,
+                ),
+                onHorizontalDragEnd: (_) => _finishDrag(),
+                onHorizontalDragCancel: _finishDrag,
                 child: SizedBox(
                   height: NfSpace.minTapTarget,
                   width: double.infinity,
                   child: Stack(
                     alignment: Alignment.centerLeft,
                     children: [
-                      // Track
+                      // Recessed instrument track
                       Positioned(
                         left: thumbRadius,
                         right: thumbRadius,
                         child: Container(
-                          height: 4,
+                          height: 6,
                           decoration: BoxDecoration(
                             color: nf.track,
                             borderRadius: NfRadius.brPill,
+                            border: Border.all(color: nf.borderSubtle),
                           ),
                         ),
                       ),
-                      // Filled track
+                      // Subtle quarter-stop detent ticks
+                      for (final frac in const [0.25, 0.5, 0.75])
+                        Positioned(
+                          left: thumbRadius + frac * usableW - 1,
+                          child: Container(
+                            width: 2,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: frac < ratio
+                                  ? nf.onPrimary.withValues(alpha: 0.28)
+                                  : nf.borderHighlight,
+                              borderRadius: NfRadius.brPill,
+                            ),
+                          ),
+                        ),
+                      // Active filled track
                       Positioned(
                         left: thumbRadius,
-                        width: ratio * usableW,
+                        width: (ratio * usableW).clamp(0.0, usableW),
                         child: Container(
-                          height: 4,
+                          height: 6,
                           decoration: BoxDecoration(
                             color: nf.primary,
                             borderRadius: NfRadius.brPill,
                           ),
                         ),
                       ),
-                      // Thumb (24 dp)
+                      // Active drag halo
+                      if (_isDragging)
+                        Positioned(
+                          left: thumbCenter - 18,
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: nf.primary.withValues(alpha: 0.16),
+                            ),
+                          ),
+                        ),
+                      // Tactile machined thumb
                       Positioned(
-                        left: thumbCenter - thumbRadius,
-                        child: Container(
-                          width: thumbRadius * 2,
-                          height: thumbRadius * 2,
+                        left: thumbCenter - thumbDiameter / 2,
+                        child: AnimatedContainer(
+                          duration: NfMotion.effective(
+                            context,
+                            NfMotion.instant,
+                          ),
+                          curve: NfMotion.standard,
+                          width: thumbDiameter,
+                          height: thumbDiameter,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: nf.primary,
-                            border: Border.all(color: nf.onPrimary, width: 2.5),
+                            border: Border.all(
+                              color: nf.isDark ? nf.textNumeral : nf.onPrimary,
+                              width: 2.5,
+                            ),
+                            boxShadow: nf.isDark
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: nf.primary.withValues(alpha: 0.28),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
                           ),
                         ),
                       ),
@@ -442,11 +562,11 @@ class _NfSliderState extends State<NfSlider> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${widget.minMb} MB', style: NfType.labelMono(nf.textTertiary)),
               Text(
-                widget.allowNoLimit ? 'No limit' : '${widget.maxMb ~/ 1000} GB',
+                '${widget.minMb} MB',
                 style: NfType.labelMono(nf.textTertiary),
               ),
+              Text(rightBoundLabel, style: NfType.labelMono(nf.textTertiary)),
             ],
           ),
         ],
@@ -482,7 +602,8 @@ class NfRadioCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '$title, $subtitle${trailingMono != null ? ', $trailingMono' : ''}',
+      label:
+          '$title, $subtitle${trailingMono != null ? ', $trailingMono' : ''}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap == null
@@ -500,7 +621,9 @@ class NfRadioCard extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: selected
-                ? (nf.isDark ? nf.surface2 : nf.surface3.withValues(alpha: 0.45))
+                ? (nf.isDark
+                      ? nf.surface2
+                      : nf.surface3.withValues(alpha: 0.45))
                 : nf.surface1,
             borderRadius: NfRadius.brLg,
             border: Border.all(
@@ -536,7 +659,11 @@ class NfRadioCard extends StatelessWidget {
               ),
               const SizedBox(width: NfSpace.md),
               if (leadingIcon != null) ...[
-                NfIcon(leadingIcon!, size: 18, color: selected ? nf.primary : nf.textSecondary),
+                NfIcon(
+                  leadingIcon!,
+                  size: 18,
+                  color: selected ? nf.primary : nf.textSecondary,
+                ),
                 const SizedBox(width: NfSpace.sm),
               ],
               Expanded(
@@ -546,13 +673,13 @@ class NfRadioCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                      style: NfType.bodyM(
+                        nf.textPrimary,
+                        weight: FontWeight.w500,
+                      ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: NfType.bodyS(nf.textSecondary),
-                    ),
+                    Text(subtitle, style: NfType.bodyS(nf.textSecondary)),
                     if (loadFraction != null) ...[
                       const SizedBox(height: 6),
                       ClipRRect(
@@ -578,7 +705,9 @@ class NfRadioCard extends StatelessWidget {
                 const SizedBox(width: NfSpace.sm),
                 Text(
                   trailingMono!,
-                  style: NfType.labelMono(selected ? nf.primary : nf.textSecondary),
+                  style: NfType.labelMono(
+                    selected ? nf.primary : nf.textSecondary,
+                  ),
                 ),
               ],
             ],
@@ -613,51 +742,57 @@ class NfChecklistItem extends StatelessWidget {
     final nf = context.nf;
     final Widget indicator = switch (status) {
       NfCheckStatus.pending => Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: nf.borderStrong, width: 1.75),
-          ),
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: nf.borderStrong, width: 1.75),
         ),
+      ),
       NfCheckStatus.inProgress => SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation<Color>(nf.violet),
-          ),
+        width: 24,
+        height: 24,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          valueColor: AlwaysStoppedAnimation<Color>(nf.violet),
         ),
+      ),
       NfCheckStatus.done => Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: nf.mint.withValues(alpha: 0.16),
-            border: Border.all(color: nf.mint),
-          ),
-          child: Center(child: NfIcon(NfIconData.check, size: 14, color: nf.mint)),
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: nf.mint.withValues(alpha: 0.16),
+          border: Border.all(color: nf.mint),
         ),
+        child: Center(
+          child: NfIcon(NfIconData.check, size: 14, color: nf.mint),
+        ),
+      ),
       NfCheckStatus.attention => Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: nf.amber.withValues(alpha: 0.16),
-            border: Border.all(color: nf.amber),
-          ),
-          child: Center(child: NfIcon(NfIconData.warning, size: 13, color: nf.amber)),
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: nf.amber.withValues(alpha: 0.16),
+          border: Border.all(color: nf.amber),
         ),
+        child: Center(
+          child: NfIcon(NfIconData.warning, size: 13, color: nf.amber),
+        ),
+      ),
       NfCheckStatus.failed => Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: nf.coral.withValues(alpha: 0.16),
-            border: Border.all(color: nf.coral),
-          ),
-          child: Center(child: NfIcon(NfIconData.close, size: 13, color: nf.coral)),
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: nf.coral.withValues(alpha: 0.16),
+          border: Border.all(color: nf.coral),
         ),
+        child: Center(
+          child: NfIcon(NfIconData.close, size: 13, color: nf.coral),
+        ),
+      ),
     };
 
     final row = Padding(
@@ -671,7 +806,10 @@ class NfChecklistItem extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500)),
+                Text(
+                  title,
+                  style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(subtitle!, style: NfType.bodyS(nf.textSecondary)),
@@ -761,7 +899,10 @@ class _NfTextFieldState extends State<NfTextField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label, style: NfType.bodyS(nf.textSecondary, weight: FontWeight.w500)),
+        Text(
+          widget.label,
+          style: NfType.bodyS(nf.textSecondary, weight: FontWeight.w500),
+        ),
         const SizedBox(height: NfSpace.xs),
         GestureDetector(
           onTap: widget.enabled ? _focusNode.requestFocus : null,

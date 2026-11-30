@@ -9,7 +9,7 @@ import '../../core/theme/theme.dart';
 import '../../core/widgets/nf_primitives.dart';
 import '../../data/bridge/bond_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
-import '../../data/bridge/fake_bond_host_api.dart';
+import '../../data/diagnostics/diagnostics_sync_service.dart';
 import '../errors/error_presenter_host.dart';
 
 enum Freshness { live, stale, lost }
@@ -51,7 +51,7 @@ HomeVm homeVmFor(TunnelSnapshot s, AppLocalizations l10n) {
   final links = s.links.whereType<LinkSnapshot>().toList();
   final activeCount =
       links.where((l) => l.state == 'ready' && l.role != LinkRole.disabled).length;
-  final totalCount = links.isEmpty ? 2 : links.length;
+  final totalCount = links.length;
   final isSecurity = s.activeError?.code == 'SEC-001';
   final isSmartBestSingle =
       s.phase == TunnelPhase.bonded && s.strategy == 'best-single';
@@ -92,7 +92,7 @@ HomeVm homeVmFor(TunnelSnapshot s, AppLocalizations l10n) {
     TunnelPhase.bonded => HomeVm(
         pillText: isSmartBestSingle
             ? l10n.pillBestLinkOnly
-            : l10n.pillBonded(activeCount > 0 ? activeCount : 2),
+            : l10n.pillBonded(activeCount),
         pillTone: isSmartBestSingle ? NfPillTone.info : NfPillTone.bonded,
         glow: isSmartBestSingle ? GlowKind.singlePath : GlowKind.bonded,
         control: HomeControlKind.disconnect,
@@ -100,7 +100,7 @@ HomeVm homeVmFor(TunnelSnapshot s, AppLocalizations l10n) {
         showSpeedRing: true,
       ),
     TunnelPhase.degraded => HomeVm(
-        pillText: l10n.pillDegraded(activeCount > 0 ? activeCount : 1, totalCount),
+        pillText: l10n.pillDegraded(activeCount, totalCount),
         pillTone: NfPillTone.degraded,
         glow: GlowKind.degraded,
         control: HomeControlKind.disconnect,
@@ -152,6 +152,8 @@ class TunnelUiState {
     this.showSlowConnectHint = false,
     this.lastSession,
     this.dismissedBanners = const {},
+    this.sessionDropCount = 0,
+    this.telemetryVersion = 0,
   });
 
   final TunnelSnapshot snapshot;
@@ -161,6 +163,8 @@ class TunnelUiState {
   final bool showSlowConnectHint;
   final SessionSummaryDto? lastSession;
   final Set<String> dismissedBanners;
+  final int sessionDropCount;
+  final int telemetryVersion;
 
   TunnelUiState copyWith({
     TunnelSnapshot? snapshot,
@@ -170,6 +174,8 @@ class TunnelUiState {
     bool? showSlowConnectHint,
     SessionSummaryDto? lastSession,
     Set<String>? dismissedBanners,
+    int? sessionDropCount,
+    int? telemetryVersion,
   }) =>
       TunnelUiState(
         snapshot: snapshot ?? this.snapshot,
@@ -179,6 +185,8 @@ class TunnelUiState {
         showSlowConnectHint: showSlowConnectHint ?? this.showSlowConnectHint,
         lastSession: lastSession ?? this.lastSession,
         dismissedBanners: dismissedBanners ?? this.dismissedBanners,
+        sessionDropCount: sessionDropCount ?? this.sessionDropCount,
+        telemetryVersion: telemetryVersion ?? this.telemetryVersion,
       );
 }
 
@@ -214,36 +222,81 @@ class TunnelController extends Notifier<TunnelUiState> {
     });
 
     return TunnelUiState(
-      snapshot: FakeBondHostApi.buildIdleSnapshot(),
+      snapshot: TunnelSnapshot(
+        phase: TunnelPhase.idle,
+        links: const [],
+        bondedDownMbps: 0,
+        bondedUpMbps: 0,
+        strategy: 'direct',
+        bondedRttMs: 0,
+        bondedLossPercent: 0,
+        peakDownMbps: 0,
+        compatibilityMode: false,
+      ),
       lastUpdated: now,
     );
   }
 
   Future<void> _syncInitial(dynamic port) async {
-    final snap = await ref.read(bondHostPortProvider).currentSnapshot();
-    final session = await ref.read(bondHostPortProvider).getLastSessionSummary();
+    final host = ref.read(bondHostPortProvider);
+    final snapFuture = host.currentSnapshot();
+    final sessionFuture = host.getLastSessionSummary();
+    final historyFuture = host.getDailyUsageHistory();
+    final snap = await snapFuture;
+    final session = await sessionFuture;
+    _ingestTelemetry(snap);
     state = state.copyWith(
       snapshot: snap,
       lastUpdated: ref.read(tunnelClockProvider)(),
       freshness: Freshness.live,
       lastSession: session,
+      telemetryVersion: state.telemetryVersion + 1,
     );
+    final history = await historyFuture;
+    ref.read(usageLedgerProvider.notifier).hydrateFromHistory(history);
+  }
+
+  void _ingestTelemetry(TunnelSnapshot snap) {
+    ref.read(linkHistoryRepositoryProvider).recordSnapshot(snap);
+    final totalBytes = snap.links
+        .whereType<LinkSnapshot>()
+        .fold<int>(0, (sum, l) => sum + l.bytesUsedToday);
+    ref.read(deviceRepositoryProvider).addUsedBytes(totalBytes);
+    Future.microtask(() {
+      try {
+        ref.read(usageLedgerProvider.notifier).recordFromSnapshot(snap);
+      } on Object {
+        // Ignore if container disposed in test teardown.
+      }
+    });
   }
 
   void _onSnapshot(TunnelSnapshot snap) {
     final now = ref.read(tunnelClockProvider)();
     final prev = _prevPhase;
     _prevPhase = snap.phase;
+    _ingestTelemetry(snap);
+
+    var drops = state.sessionDropCount;
+    if (snap.phase == TunnelPhase.preparing && prev == TunnelPhase.idle) {
+      drops = 0;
+    }
 
     if (snap.phase == TunnelPhase.bonded && prev != TunnelPhase.bonded) {
       unawaited(NfHaptics.bonded());
       _slowConnectTimer?.cancel();
       if (prev == TunnelPhase.degraded) {
-        ref.read(toastProvider.notifier).show('Back to 2 connections');
+        final readyCount = snap.links
+            .whereType<LinkSnapshot>()
+            .where((l) => l.state == 'ready' && l.role != LinkRole.disabled)
+            .length;
+        ref.read(toastProvider.notifier).show('Back to $readyCount connections');
       }
     } else if (snap.phase == TunnelPhase.degraded && prev == TunnelPhase.bonded) {
+      drops++;
       unawaited(NfHaptics.linkLost());
     } else if (snap.phase == TunnelPhase.failed) {
+      drops++;
       unawaited(NfHaptics.error());
       _slowConnectTimer?.cancel();
     }
@@ -261,14 +314,18 @@ class TunnelController extends Notifier<TunnelUiState> {
       lastUpdated: now,
       freshness: Freshness.live,
       showSlowConnectHint: isConnecting ? state.showSlowConnectHint : false,
+      sessionDropCount: drops,
+      telemetryVersion: state.telemetryVersion + 1,
     );
   }
 
   void _onErrorEvent(ErrorEvent evt) {
     final failure = failureFromCode(evt.code, rawContext: evt.context);
     ref.read(errorLogProvider.notifier).record(failure);
+    AppDiagnosticsBuffer.recordError(evt.code, evt.context.toString());
     if (failure is HandshakeRejected ||
         failure is NoUsableLinks ||
+        failure is VpnPermissionDenied ||
         failure is QuotaExceeded ||
         (failure is ServerUnreachable && failure.exhausted)) {
       ref.read(activeFailureProvider.notifier).state = failure;
@@ -293,11 +350,17 @@ class TunnelController extends Notifier<TunnelUiState> {
   }
 
   Future<void> reattachService() async {
-    final snap = await ref.read(bondHostPortProvider).currentSnapshot();
+    final host = ref.read(bondHostPortProvider);
+    await host.discoverLinksNow();
+    final history = await host.getDailyUsageHistory();
+    ref.read(usageLedgerProvider.notifier).hydrateFromHistory(history);
+    final snap = await host.currentSnapshot();
+    _ingestTelemetry(snap);
     state = state.copyWith(
       snapshot: snap,
       lastUpdated: ref.read(tunnelClockProvider)(),
       freshness: Freshness.live,
+      telemetryVersion: state.telemetryVersion + 1,
     );
   }
 

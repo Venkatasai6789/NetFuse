@@ -45,13 +45,45 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     initialLocation: '/splash',
+    debugLogDiagnostics: kDebugMode,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final boot = ref.read(bootStateProvider);
-      return resolveAppRedirect(boot, state.matchedLocation);
+      if (state.uri.scheme == 'netfuse') {
+        final normalized = normalizeDeepLink(state.uri);
+        return resolveAppRedirect(boot, normalized) ?? normalized;
+      }
+      final loc = state.matchedLocation.isNotEmpty
+          ? state.matchedLocation
+          : state.uri.path;
+      final redirect = resolveAppRedirect(boot, loc);
+      if (redirect != null) return redirect;
+      if (state.error != null) {
+        return boot.onboardingDone
+            ? '/home'
+            : '/onboarding/${normalizeOnboardingStep(boot.onboardingStep)}';
+      }
+      return null;
     },
-    errorBuilder: (context, state) => HomeScreen(scrollController: homeScroll),
+    errorBuilder: (context, state) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          GoRouter.of(context).go('/home');
+        }
+      });
+      return DecoratedBox(
+        decoration: context.nf.canvasDecoration,
+        child: const Scaffold(
+          backgroundColor: NfColors.transparent,
+          body: Center(child: NfSkeleton(height: 120)),
+        ),
+      );
+    },
     routes: [
+      GoRoute(
+        path: '/',
+        redirect: (_, _) => '/splash',
+      ),
       GoRoute(
         path: '/splash',
         builder: (_, _) => const SplashScreen(),
@@ -59,7 +91,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/onboarding/:step',
         builder: (_, s) => OnboardingScreen(
-          step: s.pathParameters['step'] ?? 'welcome',
+          step: normalizeOnboardingStep(s.pathParameters['step']),
         ),
       ),
       GoRoute(
@@ -375,19 +407,25 @@ class AppShell extends ConsumerWidget {
               body: Stack(
                 children: [
                   Positioned.fill(child: navigationShell),
-                  // Bottom subtle fade under floating tab bar (DS NF-05)
+                  // Bottom smooth fade under floating tab bar (DS NF-05)
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: 36,
+                    height: 116,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: [NfColors.transparent, nf.canvas],
+                            colors: [
+                              NfColors.transparent,
+                              nf.canvas.withValues(alpha: 0.72),
+                              nf.canvas.withValues(alpha: 0.96),
+                              nf.canvas,
+                            ],
+                            stops: const [0.0, 0.38, 0.72, 1.0],
                           ),
                         ),
                       ),

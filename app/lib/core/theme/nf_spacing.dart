@@ -21,9 +21,9 @@ class NfSpace {
   static const double cardPad = 16;
   static const double sheetOverlap = 24;
   static const double tabBarHeight = 68;
-  static const double tabBarSideMargin = 24;
+  static const double tabBarSideMargin = 20;
   static const double tabBarBottomMargin = 16;
-  static const double scrollBottomClearance = 104;
+  static const double scrollBottomClearance = 120;
   static const double minTapTarget = 48;
   static const double maxContentWidth = 560;
   static const double railBreakpoint = 600;

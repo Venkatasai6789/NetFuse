@@ -18,6 +18,8 @@ class RealBondHostApi implements BondHostPort {
       EventChannel('com.netfuse.netfuse/errors');
   static const EventChannel _selfTestChannel =
       EventChannel('com.netfuse.netfuse/selftest');
+  static const MethodChannel _diagChannel =
+      MethodChannel('com.netfuse.netfuse/platform_diagnostics');
 
   final _snapshotCtrl = StreamController<TunnelSnapshot>.broadcast();
   final _errorCtrl = StreamController<ErrorEvent>.broadcast();
@@ -131,7 +133,15 @@ class RealBondHostApi implements BondHostPort {
   Future<void> requestVpnPermission() => _api.requestVpnPermission();
 
   @override
-  Future<void> openBatterySettings() => _api.openBatterySettings();
+  Future<void> openBatterySettings() async {
+    try {
+      final res = await _diagChannel.invokeMethod<dynamic>('openBatterySettings');
+      if (res is Map && res['opened'] == true) return;
+    } on Object {
+      // Fall back to Pigeon host API.
+    }
+    await _api.openBatterySettings();
+  }
 
   @override
   Future<void> openNetworkSettings() => _api.openNetworkSettings();
@@ -139,6 +149,27 @@ class RealBondHostApi implements BondHostPort {
   @override
   Future<void> openCaptivePortal(String linkId) =>
       _api.openCaptivePortal(linkId);
+
+  @override
+  Future<void> probeNewLink(LinkTransport transport) async {
+    await _api.openNetworkSettings();
+  }
+
+  @override
+  Future<void> discoverLinksNow() async {
+    try {
+      final raw = await _diagChannel.invokeMethod<dynamic>('discoverLinksNow');
+      final snap = _decodeSnapshot(raw);
+      if (snap != null && !_snapshotCtrl.isClosed) {
+        _snapshotCtrl.add(snap);
+      }
+    } on Object {
+      final snap = await _api.currentSnapshot();
+      if (!_snapshotCtrl.isClosed) {
+        _snapshotCtrl.add(snap);
+      }
+    }
+  }
 
   @override
   Future<LinkTestResult> testLink(String linkId) => _api.testLink(linkId);
@@ -160,8 +191,38 @@ class RealBondHostApi implements BondHostPort {
   Future<String> getRedactedDiagnosticsLog() => _api.getRedactedDiagnosticsLog();
 
   @override
+  Future<Map<String, ({int wifiBytes, int cellularBytes, int ethernetBytes, int bluetoothBytes})>>
+      getDailyUsageHistory() async {
+    try {
+      final raw = await _diagChannel.invokeMethod<dynamic>('getDailyUsageHistory');
+      if (raw is! Map) return const {};
+      final out =
+          <String, ({int wifiBytes, int cellularBytes, int ethernetBytes, int bluetoothBytes})>{};
+      for (final entry in raw.entries) {
+        final key = entry.key?.toString();
+        final val = entry.value;
+        if (key == null || val is! Map) continue;
+        out[key] = (
+          wifiBytes: (val['wifiBytes'] as num?)?.toInt() ?? 0,
+          cellularBytes: (val['cellularBytes'] as num?)?.toInt() ?? 0,
+          ethernetBytes: (val['ethernetBytes'] as num?)?.toInt() ?? 0,
+          bluetoothBytes: (val['bluetoothBytes'] as num?)?.toInt() ?? 0,
+        );
+      }
+      return out;
+    } on Object {
+      return const {};
+    }
+  }
+
+  @override
   void setUiVisible(bool visible) {
     _uiVisible = visible;
+    unawaited(
+      _diagChannel
+          .invokeMethod<dynamic>('setUiVisible', {'visible': visible})
+          .catchError((Object _) => null),
+    );
     if (!visible) {
       unawaited(_snapSub?.cancel());
       _snapSub = null;

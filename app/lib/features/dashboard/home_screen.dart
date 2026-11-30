@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_localizations.dart';
@@ -12,6 +13,7 @@ import '../../core/theme/theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/bridge/bond_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
+import '../../data/repositories/repositories.dart';
 import '../errors/error_presenter_host.dart';
 import 'tunnel_controller.dart';
 
@@ -67,6 +69,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _openWhyThisModeSheet(BuildContext context, TunnelSnapshot snap) {
     final l10n = AppLocalizations.of(context);
     final isBestSingle = snap.strategy == 'best-single';
+    final histRepo = ref.read(linkHistoryRepositoryProvider);
+    final bondedSeries = histRepo
+        .speedSeries(LinkHistoryRepository.tunnelSeriesId)
+        .map((p) => p.downMbps)
+        .toList();
+    final bestSeries = histRepo
+        .speedSeries(LinkHistoryRepository.bestSingleSeriesId)
+        .map((p) => p.downMbps)
+        .toList();
 
     unawaited(
       NfBottomSheet.show<void>(
@@ -78,14 +89,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const NfDualChart(
-                inbound: [122, 134, 152, 174, 186, 182, 191, 186],
-                outbound: [118, 120, 119, 121, 120, 122, 119, 120],
+              NfDualChart(
+                inbound: bondedSeries,
+                outbound: bestSeries,
                 inboundLabel: 'Bonded',
                 outboundLabel: 'Best single',
-                timeframeLabel: 'Last 60 s',
+                timeframeLabel: 'Live session',
                 height: 120,
-                semanticSummary: 'Comparison of bonded speed versus best single connection over the last 60 seconds.',
+                semanticSummary: 'Comparison of live bonded speed versus best single connection.',
               ),
               const SizedBox(height: NfSpace.md),
               NfKeyValueList(
@@ -100,7 +111,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
           primaryLabel: isBestSingle ? l10n.actionForceBonding : l10n.actionDone,
           onPrimary: () async {
-            Navigator.of(context).pop();
+            Navigator.of(context, rootNavigator: true).pop();
             if (isBestSingle) {
               final ok = await NfDialog.show(
                 context,
@@ -115,100 +126,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             }
           },
           secondaryLabel: isBestSingle ? l10n.actionClose : null,
-          onSecondary: isBestSingle ? () => Navigator.of(context).pop() : null,
+          onSecondary: isBestSingle
+              ? () => Navigator.of(context, rootNavigator: true).pop()
+              : null,
         ),
       ),
     );
   }
 
-  void _openTileChartSheet(BuildContext context, String metricTitle, String unit) {
-    final hist = ref.read(linkHistoryRepositoryProvider).speedSeries('wifi-1');
-    final values = hist.map((p) => p.downMbps).toList();
+  void _openTileChartSheet(
+    BuildContext context,
+    String metricTitle,
+    String unit,
+    double Function(SpeedHistoryPoint p) selector,
+  ) {
+    final hist = ref
+        .read(linkHistoryRepositoryProvider)
+        .speedSeries(LinkHistoryRepository.tunnelSeriesId);
+    final values = hist.map(selector).toList();
+    final firstTime = hist.first.timestamp;
+    final lastTime = hist.last.timestamp;
+    final midTime = firstTime.add(lastTime.difference(firstTime) ~/ 2);
+    final xLabels = [
+      DateFormat('HH:mm').format(firstTime),
+      DateFormat('HH:mm').format(midTime),
+      DateFormat('HH:mm:ss').format(lastTime),
+    ];
     unawaited(
       NfBottomSheet.show<void>(
         context,
         child: NfBottomSheet(
-          title: '$metricTitle · Last 24 h',
+          title: '$metricTitle · Live session',
           body: NfAreaChart(
             values: values,
-            xLabels: const ['-24h', '-18h', '-12h', '-6h', 'Now'],
-            semanticSummary: '$metricTitle trend over the last 24 hours in $unit.',
+            xLabels: xLabels,
+            semanticSummary: '$metricTitle trend over the current session in $unit.',
             height: 156,
           ),
           primaryLabel: 'Close',
-          onPrimary: () => Navigator.of(context).pop(),
-        ),
-      ),
-    );
-  }
-
-  void _openDebugScenariosSheet(BuildContext context) {
-    if (!kDebugMode) return;
-    final fake = ref.read(fakeBondHostApiProvider);
-    unawaited(
-      NfBottomSheet.show<void>(
-        context,
-        child: NfBottomSheet(
-          title: 'Prototype QA Scenarios (P2–P7)',
-          message: 'Simulate real network conditions on the scripted fake host.',
-          body: Column(
-            children: [
-              NfListRow(
-                title: 'P3 · Simulate Wi-Fi drop & failover',
-                subtitle: 'Bonded → amber Degraded → recovery',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  fake.simulateWifiLoss();
-                },
-              ),
-              NfListRow(
-                title: 'P4 · Simulate slow bonding (PERF-001)',
-                subtitle: 'Smart mode picks best single link',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  fake.simulateSlowBonding();
-                },
-              ),
-              NfListRow(
-                title: 'P5 · Simulate daily budget reached',
-                subtitle: 'Cellular hits 100% and pauses',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  fake.simulateBudgetReached();
-                },
-              ),
-              NfListRow(
-                title: 'P6 · Open 16-code Error & Component Gallery',
-                subtitle: 'All tokens, hero lab, and error copy',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  context.push('/gallery');
-                },
-              ),
-              NfListRow(
-                title: 'F6 · Attach USB-C Gigabit Ethernet',
-                subtitle: 'Adds 3rd live Aggregate link',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  fake.simulateUsbEthernetAttached();
-                },
-              ),
-              NfListRow(
-                title: 'Trigger SEC-001 security stop',
-                subtitle: 'Static intensified coral warning',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  fake.emitError('SEC-001');
-                },
-              ),
-            ],
-          ),
+          onPrimary: () => Navigator.of(context, rootNavigator: true).pop(),
         ),
       ),
     );
@@ -230,37 +186,60 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final stale = uiState.freshness == Freshness.stale;
     final lostService = uiState.freshness == Freshness.lost;
 
-    final mainValue = uiState.showUploadAxis ? snap.bondedUpMbps : snap.bondedDownMbps;
-    final mainUnit = uiState.showUploadAxis ? 'Mbps up' : 'Mbps down';
+    final showUpload = uiState.showUploadAxis;
+    final mainValue = showUpload ? snap.bondedUpMbps : snap.bondedDownMbps;
+    final mainFmt = formatLiveSpeed(mainValue);
+    final downFmt = formatLiveSpeed(snap.bondedDownMbps);
+    final upFmt = formatLiveSpeed(snap.bondedUpMbps);
+    final mainUnit = showUpload ? '${mainFmt.unit} up' : '${mainFmt.unit} down';
+    final companionText = showUpload
+        ? '↓ ${downFmt.value} ${downFmt.unit} down'
+        : '↑ ${upFmt.value} ${upFmt.unit} up';
     final isSmallPhone = MediaQuery.sizeOf(context).width <= 370;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final singleColTiles = textScale >= 1.8;
+    final histPoints = ref
+        .read(linkHistoryRepositoryProvider)
+        .speedSeries(LinkHistoryRepository.tunnelSeriesId);
+    final recentHist = histPoints.length > 24
+        ? histPoints.sublist(histPoints.length - 24)
+        : histPoints;
+    final downSpark = recentHist.map((p) => p.downMbps).toList();
+    final upSpark = recentHist.map((p) => p.upMbps).toList();
+    final rttSpark = recentHist.map((p) => p.rttMs.toDouble()).toList();
+    final lossSpark = recentHist.map((p) => p.lossPercent).toList();
+    final combinedMbps = snap.bondedDownMbps + snap.bondedUpMbps;
+    final heroActivity = vm.showSpeedRing
+        ? (mainValue / math.max(10.0, snap.peakDownMbps)).clamp(0.0, 1.0)
+        : 0.0;
+    final totalActiveDown = links
+        .where((l) => l.state == 'ready' && l.role != LinkRole.disabled)
+        .fold<double>(0.0, (sum, l) => sum + l.downMbps);
 
     return Stack(
       children: [
-        SingleChildScrollView(
-          controller: _scroll,
-          child: Column(
+        RefreshIndicator(
+          color: nf.primary,
+          backgroundColor: nf.surface3,
+          onRefresh: () => ref.read(tunnelControllerProvider.notifier).reattachService(),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Hero Glow Header Card
               NfGlowCard(
                 kind: vm.glow,
-                minHeight: isSmallPhone ? 360 : 408,
+                activity: heroActivity,
+                speedMbps: vm.showSpeedRing ? combinedMbps : 0.0,
+                minHeight: isSmallPhone ? 364 : 412,
                 bottomPadding: NfSpace.s40 + NfSpace.sm,
                 topAppBar: NfAppBar.home(
                   title: l10n.appName,
-                  subtitle: 'Sun, 29 Nov · ${snap.activeServerName ?? 'Chennai'}',
+                  subtitle:
+                      '${DateFormat('EEE, d MMM').format(DateTime.now())} · ${snap.activeServerName ?? 'Automatic'}',
                   actions: [
-                    if (boot.sampleDataMode)
-                      Padding(
-                        padding: const EdgeInsets.only(right: NfSpace.xs),
-                        child: NfPill(
-                          label: l10n.pillSampleData,
-                          tone: NfPillTone.info,
-                          showDot: false,
-                        ),
-                      ),
                     NfIconButton(
                       icon: NfIconData.bell,
                       semanticLabel: unreadErrors > 0
@@ -268,13 +247,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           : 'Error center',
                       showBadge: unreadErrors > 0,
                       onPressed: () => context.push('/home/errors'),
-                    ),
-                    NfIconButton(
-                      icon: NfIconData.sliders,
-                      semanticLabel: 'Diagnostics and scenarios',
-                      onPressed: () => kDebugMode
-                          ? _openDebugScenariosSheet(context)
-                          : context.push('/home/diagnostics'),
                     ),
                   ],
                 ),
@@ -285,8 +257,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     if (vm.showSpeedRing && !nf.isDark)
                       NfDotDial(
                         diameter: isSmallPhone ? 236 : 272,
-                        progress: (mainValue / (snap.peakDownMbps > 0 ? snap.peakDownMbps : 231)).clamp(0.0, 1.0),
-                        valueText: mainValue.toStringAsFixed(1),
+                        progress: (mainValue / math.max(10.0, snap.peakDownMbps)).clamp(0.0, 1.0),
+                        valueText: mainFmt.value,
                         caption: mainUnit,
                         pillLabel: vm.pillText,
                         pillTone: vm.pillTone,
@@ -295,34 +267,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       )
                     else
                       NfTickRing(
-                        diameter: isSmallPhone ? 204 : 236,
+                        diameter: isSmallPhone ? 208 : 244,
                         value: vm.showSpeedRing ? mainValue : 0,
-                        peak: snap.peakDownMbps > 0 ? snap.peakDownMbps : 231,
+                        peak: math.max(mainValue, math.max(10.0, snap.peakDownMbps)),
                         variant: NfTickRingVariant.arc,
                         activeColor: glowSpecs[vm.glow]!.accent,
-                        onTap: vm.showSpeedRing
-                            ? () => ref.read(tunnelControllerProvider.notifier).toggleRateAxis()
-                            : null,
                         onLongPress: vm.showSpeedRing
                             ? () => setState(() => _showPeakTooltip = !_showPeakTooltip)
                             : null,
                         semanticLabel: vm.showSpeedRing
-                            ? '${vm.pillText}, ${mainValue.round()} megabits per second'
+                            ? '${vm.pillText}, ${mainFmt.value} ${mainFmt.unit}'
                             : vm.pillText,
                         center: vm.showSpeedRing
                             ? Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   NfDotNumeral(
-                                    value: mainValue.round().toString(),
-                                    fontSize: isSmallPhone ? 60 : 72,
-                                    semanticLabel: '${mainValue.round()} megabits per second',
+                                    value: mainFmt.value,
+                                    fontSize: isSmallPhone ? 52 : 64,
+                                    semanticLabel: '${mainFmt.value} ${mainFmt.unit}',
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(mainUnit, style: NfType.labelMono(nf.textSecondary)),
+                                  const SizedBox(height: NfSpace.xs),
+                                  Semantics(
+                                    button: true,
+                                    label: 'Switch speed axis, currently $mainUnit',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => ref
+                                          .read(tunnelControllerProvider.notifier)
+                                          .toggleRateAxis(),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: NfSpace.md,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: nf.surface2.withValues(alpha: 0.78),
+                                          borderRadius: NfRadius.brPill,
+                                          border: Border.all(
+                                            color: glowSpecs[vm.glow]!.accent.withValues(alpha: 0.34),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          showUpload ? '↑ $mainUnit' : '↓ $mainUnit',
+                                          style: NfType.chipMono(nf.textPrimary),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    companionText,
+                                    style: NfType.labelMono(nf.textSecondary),
+                                  ),
                                   if (_showPeakTooltip)
                                     Padding(
-                                      padding: const EdgeInsets.only(top: 4),
+                                      padding: const EdgeInsets.only(top: 3),
                                       child: Text(
                                         'Peak ${snap.peakDownMbps.round()} Mbps',
                                         style: NfType.chipMono(nf.mint),
@@ -424,76 +424,196 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       const SizedBox(height: NfSpace.md),
                     ],
 
-                    // Smart-mode inline summary line
+                    // Smart-mode hairline status strip
                     if (vm.showSpeedRing) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              snap.strategyReason ?? 'Why: Both connections healthy',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: NfType.bodyS(nf.textSecondary),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NfSpace.md,
+                          vertical: NfSpace.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: nf.surface1,
+                          borderRadius: NfRadius.brMd,
+                          border: Border.all(color: nf.borderSubtle),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: glowSpecs[vm.glow]!.accent,
+                              ),
                             ),
-                          ),
-                          NfButton(
-                            label: l10n.actionWhy,
-                            size: NfButtonSize.small,
-                            variant: NfButtonVariant.ghost,
-                            trailingIcon: NfIconData.chevronRight,
-                            onPressed: () => _openWhyThisModeSheet(context, snap),
-                          ),
-                        ],
+                            const SizedBox(width: NfSpace.sm),
+                            Expanded(
+                              child: Text(
+                                snap.strategyReason ??
+                                    (links.length >= 2
+                                        ? '${links.length} connections healthy'
+                                        : (links.length == 1
+                                            ? 'Connected on ${links.first.displayName}'
+                                            : 'Waiting for active connection')),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: NfType.bodyS(nf.textSecondary),
+                              ),
+                            ),
+                            NfButton(
+                              label: l10n.actionWhy,
+                              size: NfButtonSize.small,
+                              variant: NfButtonVariant.ghost,
+                              trailingIcon: NfIconData.chevronRight,
+                              onPressed: () => _openWhyThisModeSheet(context, snap),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: NfSpace.sm),
+                      const SizedBox(height: NfSpace.md),
                       // 2x2 Glass Stat Tile Grid (1-col at textScale >= 1.8 per NAV §8)
                       _StatTileGrid(
                         singleColumn: singleColTiles,
                         compact: isSmallPhone,
                         tiles: [
                           NfStatTile(
-                            value: snap.bondedDownMbps.toStringAsFixed(0),
-                            unit: 'Mbps',
+                            value: downFmt.value,
+                            unit: downFmt.unit,
                             label: 'Download',
+                            accentColor: nf.mint,
+                            sparkline: NfSpark(
+                              points: downSpark,
+                              color: nf.mint,
+                              stale: stale,
+                            ),
                             stale: stale,
                             compact: isSmallPhone,
-                            onTap: () => _openTileChartSheet(context, 'Download', 'Mbps'),
-                            onKebabTap: () => _copyMetric('Download', '${snap.bondedDownMbps.toStringAsFixed(1)} Mbps'),
+                            onTap: () => _openTileChartSheet(
+                              context,
+                              'Download',
+                              'Mbps',
+                              (p) => p.downMbps,
+                            ),
+                            onKebabTap: () => _copyMetric('Download', '${downFmt.value} ${downFmt.unit}'),
                           ),
                           NfStatTile(
-                            value: snap.bondedUpMbps.toStringAsFixed(0),
-                            unit: 'Mbps',
+                            value: upFmt.value,
+                            unit: upFmt.unit,
                             label: 'Upload',
+                            accentColor: nf.sky,
+                            sparkline: NfSpark(
+                              points: upSpark,
+                              color: nf.sky,
+                              stale: stale,
+                            ),
                             stale: stale,
                             compact: isSmallPhone,
-                            onTap: () => _openTileChartSheet(context, 'Upload', 'Mbps'),
-                            onKebabTap: () => _copyMetric('Upload', '${snap.bondedUpMbps.toStringAsFixed(1)} Mbps'),
+                            onTap: () => _openTileChartSheet(
+                              context,
+                              'Upload',
+                              'Mbps',
+                              (p) => p.upMbps,
+                            ),
+                            onKebabTap: () => _copyMetric('Upload', '${upFmt.value} ${upFmt.unit}'),
                           ),
                           NfStatTile(
                             value: '${snap.bondedRttMs}',
                             unit: 'ms',
                             label: 'Latency',
+                            accentColor: snap.bondedRttMs <= 60 ? nf.mint : nf.amber,
+                            sparkline: NfSpark(
+                              points: rttSpark,
+                              color: snap.bondedRttMs <= 60 ? nf.mint : nf.amber,
+                              stale: stale,
+                            ),
                             stale: stale,
                             compact: isSmallPhone,
-                            onTap: () => _openTileChartSheet(context, 'Latency', 'ms'),
+                            onTap: () => _openTileChartSheet(
+                              context,
+                              'Latency',
+                              'ms',
+                              (p) => p.rttMs.toDouble(),
+                            ),
                             onKebabTap: () => _copyMetric('Latency', '${snap.bondedRttMs} ms'),
                           ),
                           NfStatTile(
                             value: snap.bondedLossPercent.toStringAsFixed(1),
                             unit: '%',
                             label: 'Packet loss',
+                            accentColor: snap.bondedLossPercent <= 1.0
+                                ? nf.mint
+                                : (snap.bondedLossPercent <= 3.0 ? nf.amber : nf.coral),
+                            sparkline: NfSpark(
+                              points: lossSpark,
+                              color: snap.bondedLossPercent <= 1.0
+                                  ? nf.mint
+                                  : (snap.bondedLossPercent <= 3.0 ? nf.amber : nf.coral),
+                              stale: stale,
+                            ),
                             stale: stale,
                             compact: isSmallPhone,
-                            onTap: () => _openTileChartSheet(context, 'Packet loss', '%'),
+                            onTap: () => _openTileChartSheet(
+                              context,
+                              'Packet loss',
+                              '%',
+                              (p) => p.lossPercent,
+                            ),
                             onKebabTap: () => _copyMetric('Packet loss', '${snap.bondedLossPercent.toStringAsFixed(1)}%'),
                           ),
                         ],
                       ),
-                      const SizedBox(height: NfSpace.xl),
+                      if (links.any(
+                        (l) =>
+                            l.transport == LinkTransport.cellular &&
+                            l.role == LinkRole.backupOnly &&
+                            l.state == 'ready',
+                      )) ...[
+                        const SizedBox(height: NfSpace.md),
+                        NfButton(
+                          label: 'Combine Mobile data + Wi-Fi',
+                          variant: NfButtonVariant.tonal,
+                          expand: true,
+                          onPressed: () async {
+                            final cell = links.firstWhere(
+                              (l) => l.transport == LinkTransport.cellular,
+                            );
+                            final settingsNow = ref.read(appSettingsProvider);
+                            if (!settingsNow.cellularBudgetPrompted) {
+                              await ref
+                                  .read(appSettingsProvider.notifier)
+                                  .update((s) => s.copyWith(cellularBudgetPrompted: true));
+                              if (!context.mounted) return;
+                              final choice = await NfBottomSheet.show<String>(
+                                context,
+                                child: NfBottomSheet(
+                                  title: 'Set a daily mobile budget?',
+                                  message:
+                                      'Combining mobile data uses your mobile allowance. Setting a daily budget pauses mobile data automatically when reached.',
+                                  primaryLabel: 'Set 1 GB daily budget',
+                                  onPrimary: () => Navigator.of(context, rootNavigator: true).pop('budget'),
+                                  secondaryLabel: 'Continue without budget',
+                                  onSecondary: () => Navigator.of(context, rootNavigator: true).pop('continue'),
+                                ),
+                              );
+                              if (choice == null) return;
+                              if (choice == 'budget') {
+                                await ref
+                                    .read(bondHostPortProvider)
+                                    .setLinkBudgetMb(cell.id, 1000);
+                              }
+                            }
+                            await ref
+                                .read(bondHostPortProvider)
+                                .setLinkRole(cell.id, LinkRole.aggregate);
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: NfSpace.lg),
                     ],
 
                     // Idle Ready & Last Session Summary (NAV §4.2)
-                    if (vm.linksArea == HomeLinksAreaKind.readySummary) ...[
+                    if (vm.linksArea == HomeLinksAreaKind.readySummary &&
+                        (links.isNotEmpty || uiState.lastSession != null)) ...[
                       Container(
                         padding: const EdgeInsets.all(NfSpace.lg),
                         decoration: BoxDecoration(
@@ -505,16 +625,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Ready: ${links.map((l) => l.displayName.split('·').first.trim()).join(' + ')} detected',
-                              style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
-                            ),
+                            if (links.isNotEmpty)
+                              Text(
+                                'Ready: ${links.map((l) => l.displayName.split('·').first.trim()).join(' + ')} detected',
+                                style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                              ),
                             if (uiState.lastSession != null) ...[
-                              const SizedBox(height: NfSpace.xs),
+                              if (links.isNotEmpty) const SizedBox(height: NfSpace.xs),
                               GestureDetector(
                                 onTap: () => context.push('/home/summary'),
                                 child: Text(
-                                  'Last session: ${(uiState.lastSession!.durationSec / 60).round()} min · '
+                                  'Last session: ${uiState.lastSession!.durationSec < 60 ? '${uiState.lastSession!.durationSec} sec' : '${(uiState.lastSession!.durationSec / 60).round()} min'} · '
                                   '${formatBytesCompact(uiState.lastSession!.perLinkBytes.values.whereType<int>().fold(0, (a, b) => a + b))} · '
                                   '${uiState.lastSession!.avgDownMbps.round()} Mbps',
                                   style: NfType.labelMono(nf.textSecondary),
@@ -556,55 +677,94 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       ],
                     ),
                     const SizedBox(height: NfSpace.xs),
-                    for (final link in links) ...[
-                      NfLinkCard(
-                        link: link,
-                        compact: true,
-                        onTap: () => context.go('/links'),
-                        onOpenDetail: () => context.go('/links/${link.id}'),
-                      ),
-                      const SizedBox(height: NfSpace.sm),
-                    ],
+                    if (links.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(NfSpace.lg),
+                        decoration: BoxDecoration(
+                          color: nf.surface1,
+                          borderRadius: NfRadius.brLg,
+                          border: Border.all(color: nf.borderDefault),
+                          boxShadow: nf.cardShadows,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'No network connections detected',
+                              style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: NfSpace.xs),
+                            Text(
+                              'Turn on Wi-Fi or mobile data to connect and combine your internet.',
+                              style: NfType.bodyS(nf.textSecondary),
+                            ),
+                            const SizedBox(height: NfSpace.md),
+                            NfButton(
+                              label: 'Connect to a network',
+                              variant: NfButtonVariant.tonal,
+                              expand: true,
+                              onPressed: () => unawaited(
+                                ref.read(bondHostPortProvider).openNetworkSettings(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      for (final link in links) ...[
+                        NfLinkCard(
+                          link: link,
+                          compact: true,
+                          shareFraction: vm.showSpeedRing
+                              ? (totalActiveDown > 0.05
+                                  ? (link.downMbps / totalActiveDown).clamp(0.0, 1.0)
+                                  : 0.0)
+                              : null,
+                          onTap: () => context.go('/links'),
+                          onOpenDetail: () => context.go('/links/${link.id}'),
+                        ),
+                        const SizedBox(height: NfSpace.sm),
+                      ],
 
                     const SizedBox(height: NfSpace.md),
 
-                    // Primary actions under connections (NAV §4.1 & REF-L1 CTA)
-                    Row(
+                    // Primary actions under connections (stacked to prevent label truncation)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (vm.control == HomeControlKind.disconnect) ...[
-                          Expanded(
-                            child: NfButton(
-                              label: l10n.actionDisconnect,
-                              variant: NfButtonVariant.tonal,
-                              onPressed: () async {
-                                await ref
-                                    .read(tunnelControllerProvider.notifier)
-                                    .disconnect();
-                                if (context.mounted) {
-                                  unawaited(context.push('/home/summary'));
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: NfSpace.sm),
-                        ],
-                        Expanded(
-                          flex: 2,
-                          child: NfButton(
-                            label: l10n.actionInspectHealth,
-                            variant: NfButtonVariant.pillAction,
-                            leadingIcon: NfIconData.pulse,
-                            onPressed: () => unawaited(context.push('/home/diagnostics')),
-                          ),
+                        NfButton(
+                          label: l10n.actionInspectHealth,
+                          variant: NfButtonVariant.pillAction,
+                          leadingIcon: NfIconData.pulse,
+                          expand: true,
+                          onPressed: () => unawaited(context.push('/home/diagnostics')),
                         ),
+                        if (vm.control == HomeControlKind.disconnect) ...[
+                          const SizedBox(height: NfSpace.sm),
+                          NfButton(
+                            label: l10n.actionDisconnect,
+                            variant: NfButtonVariant.tonal,
+                            expand: true,
+                            onPressed: () async {
+                              await ref
+                                  .read(tunnelControllerProvider.notifier)
+                                  .disconnect();
+                              if (context.mounted) {
+                                unawaited(context.push('/home/summary'));
+                              }
+                            },
+                          ),
+                        ],
                       ],
                     ),
+                    const SizedBox(height: NfSpace.s64),
                   ],
                 ),
               ),
             ],
           ),
         ),
+      ),
 
         // Collapsing Compact State Bar (>160 dp scroll, NAV §5.3)
         if (showCompactBar)
@@ -635,7 +795,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             ),
                             const SizedBox(width: NfSpace.sm),
                             Text(
-                              vm.showSpeedRing ? '${mainValue.round()} Mbps' : l10n.appName,
+                              vm.showSpeedRing
+                                  ? '${mainFmt.value} ${mainFmt.unit}'
+                                  : l10n.appName,
                               style: NfType.titleM(nf.textNumeral),
                             ),
                             const SizedBox(width: NfSpace.sm),
@@ -746,20 +908,26 @@ class _StatTileGrid extends StatelessWidget {
     }
     return Column(
       children: [
-        Row(
-          children: [
-            Expanded(child: tiles[0]),
-            const SizedBox(width: NfSpace.sm),
-            Expanded(child: tiles[1]),
-          ],
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: tiles[0]),
+              const SizedBox(width: NfSpace.sm),
+              Expanded(child: tiles[1]),
+            ],
+          ),
         ),
         const SizedBox(height: NfSpace.sm),
-        Row(
-          children: [
-            Expanded(child: tiles[2]),
-            const SizedBox(width: NfSpace.sm),
-            Expanded(child: tiles[3]),
-          ],
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: tiles[2]),
+              const SizedBox(width: NfSpace.sm),
+              Expanded(child: tiles[3]),
+            ],
+          ),
         ),
       ],
     );
@@ -773,7 +941,9 @@ class SessionSummaryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nf = context.nf;
-    final summary = ref.watch(tunnelControllerProvider).lastSession;
+    final uiState = ref.watch(tunnelControllerProvider);
+    final summary = uiState.lastSession;
+    final drops = uiState.sessionDropCount;
     final totalBytes = summary?.perLinkBytes.values
             .whereType<int>()
             .fold(0, (a, b) => a + b) ??
@@ -804,28 +974,34 @@ class SessionSummaryScreen extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: NfStatCard(
-                                    icon: NfIconData.clock,
-                                    label: 'Duration',
-                                    value: '${(summary.durationSec / 60).round()} min',
-                                    deltaValue: '0 drops',
-                                    deltaCaption: 'steady',
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: NfStatCard(
+                                      icon: NfIconData.clock,
+                                      label: 'Duration',
+                                      value: summary.durationSec < 60
+                                          ? '${summary.durationSec} sec'
+                                          : '${(summary.durationSec / 60).round()} min',
+                                      deltaValue: '$drops drops',
+                                      deltaCaption: drops == 0 ? 'steady' : 'recovered',
+                                      positive: drops == 0,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: NfSpace.md),
-                                Expanded(
-                                  child: NfStatCard(
-                                    icon: NfIconData.pulse,
-                                    label: 'Avg speed',
-                                    value: '${summary.avgDownMbps.toStringAsFixed(0)} Mbps',
-                                    deltaValue: formatBytesCompact(totalBytes),
-                                    deltaCaption: 'total',
+                                  const SizedBox(width: NfSpace.md),
+                                  Expanded(
+                                    child: NfStatCard(
+                                      icon: NfIconData.pulse,
+                                      label: 'Avg speed',
+                                      value: '${summary.avgDownMbps.toStringAsFixed(0)} Mbps',
+                                      deltaValue: formatBytesCompact(totalBytes),
+                                      deltaCaption: 'total',
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                             const SizedBox(height: NfSpace.lg),
                             NfKeyValueList(
@@ -834,7 +1010,15 @@ class SessionSummaryScreen extends ConsumerWidget {
                                 ('Average upload', '${summary.avgUpMbps.toStringAsFixed(1)} Mbps'),
                                 for (final e in summary.perLinkBytes.entries)
                                   if (e.key != null && e.value != null)
-                                    (e.key!, formatBytesCompact(e.value!)),
+                                    (
+                                      uiState.snapshot.links
+                                              .whereType<LinkSnapshot>()
+                                              .where((l) => l.id == e.key)
+                                              .firstOrNull
+                                              ?.displayName ??
+                                          e.key!,
+                                      formatBytesCompact(e.value!),
+                                    ),
                               ],
                             ),
                             const SizedBox(height: NfSpace.xl),

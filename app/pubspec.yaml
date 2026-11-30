@@ -38,7 +38,8 @@ flutter:
   uses-material-design: true
   generate: true
   assets:
-    - assets/fonts/
+    - assets/fonts/OFL-Doto.txt
+    - assets/fonts/OFL-Geist.txt
   fonts:
     - family: Geist
       fonts:

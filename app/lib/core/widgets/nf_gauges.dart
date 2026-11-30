@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -31,40 +32,39 @@ class NfDotNumeral extends StatelessWidget {
     final style = hero
         ? NfType.displayHero(c, size: fontSize ?? 76)
         : NfType.displayMetric(c, size: fontSize ?? 52);
-    final reduce = MediaQuery.disableAnimationsOf(context);
+
+    // Doto renders '.' as a 5-dot cross resembling '+'; use a crisp Geist decimal dot instead.
+    final dotIdx = value.indexOf('.');
+    final Widget content = dotIdx >= 0
+        ? Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: value.substring(0, dotIdx), style: style),
+                TextSpan(
+                  text: '.',
+                  style: NfType.numberXl(c, size: (style.fontSize ?? 72) * 0.62),
+                ),
+                TextSpan(text: value.substring(dotIdx + 1), style: style),
+              ],
+            ),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            textScaler: NfType.clampedNumeralScaler(context),
+          )
+        : Text(
+            value,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            textScaler: NfType.clampedNumeralScaler(context),
+            style: style,
+          );
 
     return Semantics(
       label: semanticLabel ?? value,
       excludeSemantics: semanticLabel != null,
-      child: AnimatedSwitcher(
-        duration: reduce ? NfMotion.quick : NfMotion.ticker,
-        switchInCurve: NfMotion.tickerCurve,
-        switchOutCurve: NfMotion.tickerCurve,
-        transitionBuilder: (child, anim) {
-          if (reduce) {
-            return FadeTransition(opacity: anim, child: child);
-          }
-          return FadeTransition(
-            opacity: anim,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.14),
-                end: Offset.zero,
-              ).animate(anim),
-              child: child,
-            ),
-          );
-        },
-        child: Text(
-          value,
-          key: ValueKey<String>(value),
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.visible,
-          textScaler: NfType.clampedNumeralScaler(context),
-          style: style,
-        ),
-      ),
+      child: content,
     );
   }
 }
@@ -157,7 +157,7 @@ class NfDotTicker extends StatelessWidget {
 /// NF-11 · Tick ring gauge (radial 24 ticks like REF-D1 Heart, fine 60 ticks like REF-D1 Body Age, or dual).
 enum NfTickRingVariant { radial, arc, dual }
 
-class NfTickRing extends StatelessWidget {
+class NfTickRing extends StatefulWidget {
   const NfTickRing({
     super.key,
     required this.value,
@@ -166,6 +166,7 @@ class NfTickRing extends StatelessWidget {
     this.secondaryPeak = 100,
     this.variant = NfTickRingVariant.arc,
     this.diameter = 232,
+    this.scanning = false,
     this.activeColor,
     this.secondaryColor,
     this.center,
@@ -180,6 +181,7 @@ class NfTickRing extends StatelessWidget {
   final double secondaryPeak;
   final NfTickRingVariant variant;
   final double diameter;
+  final bool scanning;
   final Color? activeColor;
   final Color? secondaryColor;
   final Widget? center;
@@ -204,58 +206,103 @@ class NfTickRing extends StatelessWidget {
   }
 
   @override
+  State<NfTickRing> createState() => _NfTickRingState();
+}
+
+class _NfTickRingState extends State<NfTickRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _scanCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _scanCtrl = AnimationController(
+      vsync: this,
+      duration: NfMotion.shimmer,
+    );
+    if (widget.scanning) {
+      unawaited(_scanCtrl.repeat());
+    }
+  }
+
+  @override
+  void didUpdateWidget(NfTickRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scanning != oldWidget.scanning) {
+      if (widget.scanning) {
+        unawaited(_scanCtrl.repeat());
+      } else {
+        _scanCtrl.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scanCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final nf = context.nf;
-    final total = tickCountFor(variant);
-    final lit = litCountFor(value: value, peak: peak, variant: variant);
-    final secondaryLit = secondaryPeak <= 0 || secondaryValue <= 0
+    final total = NfTickRing.tickCountFor(widget.variant);
+    final rawLit = (widget.peak <= 0 || widget.value <= 0)
+        ? 0.0
+        : ((widget.value / widget.peak) * total).clamp(0.0, total.toDouble());
+    final secondaryLit = widget.secondaryPeak <= 0 || widget.secondaryValue <= 0
         ? 0
-        : ((secondaryValue / secondaryPeak) * 36).round().clamp(0, 36);
+        : ((widget.secondaryValue / widget.secondaryPeak) * 36).round().clamp(0, 36);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final isScanning = widget.scanning && !reduce;
 
     final widgetRing = SizedBox(
-      width: diameter,
-      height: diameter,
+      width: widget.diameter,
+      height: widget.diameter,
       child: Stack(
         alignment: Alignment.center,
         children: [
           RepaintBoundary(
             child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: lit.toDouble()),
-              duration: reduce ? NfMotion.quick : NfMotion.ring,
+              tween: Tween<double>(end: rawLit),
+              duration: reduce ? NfMotion.instant : NfMotion.quick,
               curve: NfMotion.standard,
               builder: (context, animLit, _) {
-                return CustomPaint(
-                  size: Size.square(diameter),
-                  painter: _NfTickRingPainter(
-                    variant: variant,
-                    totalTicks: total,
-                    litTicks: animLit,
-                    secondaryLitTicks: secondaryLit.toDouble(),
-                    activeColor: activeColor ?? nf.mint,
-                    secondaryColor: secondaryColor ?? nf.amber,
-                    inactiveColor: nf.inactiveTick,
+                return AnimatedBuilder(
+                  animation: _scanCtrl,
+                  builder: (context, _) => CustomPaint(
+                    size: Size.square(widget.diameter),
+                    painter: _NfTickRingPainter(
+                      variant: widget.variant,
+                      totalTicks: total,
+                      litTicks: animLit,
+                      secondaryLitTicks: secondaryLit.toDouble(),
+                      scanProgress: isScanning ? _scanCtrl.value : -1.0,
+                      activeColor: widget.activeColor ?? nf.mint,
+                      secondaryColor: widget.secondaryColor ?? nf.amber,
+                      inactiveColor: nf.inactiveTick,
+                    ),
                   ),
                 );
               },
             ),
           ),
-          ?center,
+          ?widget.center,
         ],
       ),
     );
 
-    final wrapped = (onTap != null || onLongPress != null)
+    final wrapped = (widget.onTap != null || widget.onLongPress != null)
         ? GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            onLongPress: onLongPress,
+            onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
             child: widgetRing,
           )
         : widgetRing;
 
     return Semantics(
-      label: semanticLabel,
+      label: widget.semanticLabel,
       child: wrapped,
     );
   }
@@ -267,6 +314,7 @@ class _NfTickRingPainter extends CustomPainter {
     required this.totalTicks,
     required this.litTicks,
     required this.secondaryLitTicks,
+    required this.scanProgress,
     required this.activeColor,
     required this.secondaryColor,
     required this.inactiveColor,
@@ -276,6 +324,7 @@ class _NfTickRingPainter extends CustomPainter {
   final int totalTicks;
   final double litTicks;
   final double secondaryLitTicks;
+  final double scanProgress;
   final Color activeColor;
   final Color secondaryColor;
   final Color inactiveColor;
@@ -283,44 +332,158 @@ class _NfTickRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final outerR = size.width / 2 - 4;
-    final tickLen = variant == NfTickRingVariant.radial ? 15.0 : 12.0;
+    final outerR = size.width / 2 - 6;
+    final tickLen = variant == NfTickRingVariant.radial ? 15.0 : 12.5;
+    final innerR = outerR - tickLen;
     final strokeW = variant == NfTickRingVariant.radial ? 2.6 : 2.3;
-    final litInt = litTicks.round().clamp(0, totalTicks);
-
-    final inactivePaint = Paint()
-      ..color = inactiveColor
-      ..strokeWidth = strokeW
-      ..strokeCap = StrokeCap.round;
-
-    final activePaint = Paint()
-      ..color = activeColor
-      ..strokeWidth = strokeW
-      ..strokeCap = StrokeCap.round;
+    final leadIdx = litTicks.floor().clamp(0, totalTicks - 1);
+    final scanHead = scanProgress >= 0 ? (scanProgress * totalTicks) : -1.0;
 
     // Start at top (-pi/2) going clockwise, matching REF-D1 Body Age & Heart rings
     const startAngle = -math.pi / 2;
     const sweepTotal = math.pi * 2;
 
+    // Subtle luminous center focus well behind the speed numeral when active
+    if (litTicks > 0.2 && scanHead < 0) {
+      final fillFrac = (litTicks / totalTicks).clamp(0.0, 1.0);
+      final wellRadius = innerR - 6;
+      canvas.drawCircle(
+        center,
+        wellRadius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              activeColor.withValues(alpha: 0.07 + fillFrac * 0.07),
+              activeColor.withValues(alpha: 0.02),
+              NfColors.transparent,
+            ],
+            stops: const [0.0, 0.62, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: wellRadius)),
+      );
+    }
+
+    // Crisp inner instrument hairline track + 4 cardinal calibration markers
+    if (variant != NfTickRingVariant.dual) {
+      final guideR = innerR - 7.5;
+      canvas.drawCircle(
+        center,
+        guideR,
+        Paint()
+          ..color = inactiveColor.withValues(alpha: 0.24)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9,
+      );
+      if (litTicks > 0.2 && scanHead < 0) {
+        final activeSweep = sweepTotal * (litTicks / totalTicks).clamp(0.0, 1.0);
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: guideR),
+          startAngle,
+          activeSweep,
+          false,
+          Paint()
+            ..color = activeColor.withValues(alpha: 0.42)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.15
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+      for (var q = 0; q < 4; q++) {
+        final qAngle = startAngle + (sweepTotal * q / 4);
+        final passed = scanHead < 0 && litTicks >= (totalTicks * q / 4) && litTicks > 0.2;
+        final dotPos = Offset(
+          center.dx + math.cos(qAngle) * guideR,
+          center.dy + math.sin(qAngle) * guideR,
+        );
+        canvas.drawCircle(
+          dotPos,
+          passed ? 2.0 : 1.5,
+          Paint()..color = passed ? activeColor.withValues(alpha: 0.85) : inactiveColor.withValues(alpha: 0.55),
+        );
+      }
+    }
+
+    final inactivePaint = Paint()
+      ..color = inactiveColor.withValues(alpha: 0.72)
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round;
+
     for (var i = 0; i < totalTicks; i++) {
       final angle = startAngle + (sweepTotal * i / totalTicks);
       final cosA = math.cos(angle);
       final sinA = math.sin(angle);
-      final p1 = Offset(center.dx + cosA * (outerR - tickLen), center.dy + sinA * (outerR - tickLen));
+      final isMajor = totalTicks == 60 && i % 5 == 0;
+      final tInner = isMajor ? innerR - 1.5 : innerR;
+      final p1 = Offset(center.dx + cosA * tInner, center.dy + sinA * tInner);
       final p2 = Offset(center.dx + cosA * outerR, center.dy + sinA * outerR);
 
-      final isLit = i < litInt;
-      canvas.drawLine(p1, p2, isLit ? activePaint : inactivePaint);
-
-      // Leading lit tick carries an 8 dp bloom (DS NF-11)
-      if (isLit && i == litInt - 1) {
-        final glowPaint = Paint()
-          ..color = activeColor.withValues(alpha: 0.55)
-          ..strokeWidth = strokeW + 3
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-        canvas.drawLine(p1, p2, glowPaint);
+      if (scanHead >= 0) {
+        final dist = ((scanHead - i) % totalTicks + totalTicks) % totalTicks;
+        if (dist < 10.0) {
+          final intensity = (1.0 - dist / 10.0).clamp(0.0, 1.0);
+          final p = Paint()
+            ..color = Color.lerp(inactiveColor, activeColor, intensity)!
+            ..strokeWidth = strokeW + intensity * 0.7
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(p1, p2, p);
+          if (dist < 1.2) {
+            final glowPaint = Paint()
+              ..color = activeColor.withValues(alpha: 0.52 * intensity)
+              ..strokeWidth = strokeW + 3.5
+              ..strokeCap = StrokeCap.round
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+            canvas.drawLine(p1, p2, glowPaint);
+          }
+          continue;
+        }
+        canvas.drawLine(p1, p2, inactivePaint);
+        continue;
       }
+
+      final frac = (litTicks - i).clamp(0.0, 1.0);
+      if (frac > 0.0) {
+        // Subtle luminous ramp toward the leading speed needle for kinetic precision
+        final trailPos = litTicks > 0 ? (i / litTicks).clamp(0.0, 1.0) : 1.0;
+        final intensity = (0.68 + 0.32 * trailPos) * frac;
+        final nearHead = (litTicks - i).abs() <= 2.5;
+        final p = Paint()
+          ..color = Color.lerp(inactiveColor, activeColor, intensity)!
+          ..strokeWidth = nearHead ? strokeW + 0.45 : strokeW
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(p1, p2, p);
+
+        // Leading lit tick carries a crisp soft bloom (DS NF-11)
+        if (i == leadIdx || (litTicks >= totalTicks && i == totalTicks - 1)) {
+          final glowPaint = Paint()
+            ..color = activeColor.withValues(alpha: 0.62 * frac)
+            ..strokeWidth = strokeW + 3.5
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+          canvas.drawLine(p1, p2, glowPaint);
+        }
+      } else {
+        canvas.drawLine(p1, p2, inactivePaint);
+      }
+    }
+
+    // Precision glowing leading energy bead riding the active speed tip
+    if (scanHead < 0 && litTicks > 0.25) {
+      final tipAngle = startAngle + (sweepTotal * (litTicks.clamp(0.0, totalTicks.toDouble()) / totalTicks));
+      final tipPos = Offset(
+        center.dx + math.cos(tipAngle) * (outerR + 0.5),
+        center.dy + math.sin(tipAngle) * (outerR + 0.5),
+      );
+      canvas.drawCircle(
+        tipPos,
+        6.5,
+        Paint()
+          ..color = activeColor.withValues(alpha: 0.42)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawCircle(
+        tipPos,
+        2.8,
+        Paint()..color = NfColors.pureWhite,
+      );
     }
 
     if (variant == NfTickRingVariant.dual) {
@@ -352,6 +515,7 @@ class _NfTickRingPainter extends CustomPainter {
   bool shouldRepaint(_NfTickRingPainter old) =>
       old.litTicks != litTicks ||
       old.secondaryLitTicks != secondaryLitTicks ||
+      old.scanProgress != scanProgress ||
       old.activeColor != activeColor ||
       old.inactiveColor != inactiveColor ||
       old.variant != variant;

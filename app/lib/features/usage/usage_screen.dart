@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../core/theme/theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/bridge/bond_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
+import '../../data/repositories/repositories.dart';
 import '../dashboard/tunnel_controller.dart';
 
 /// Budget threshold alert emitted at most once per link per local calendar day (Prompt 12).
@@ -69,28 +72,6 @@ class BudgetWatcher {
   }
 }
 
-/// Deterministic 30-day realistic usage dataset for the prototype & Usage screen.
-List<NfUsageBarDay> buildUsageDays(int count) {
-  final today = DateTime(2026, 11, 29);
-  const weekLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  return List.generate(count, (i) {
-    final dt = DateTime(today.year, today.month, today.day - (count - 1 - i));
-    final iso =
-        '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-    final wifi = 1.1 + ((i * 7 + 3) % 13) * 0.14;
-    final cell = 0.25 + ((i * 5 + 2) % 9) * 0.08;
-    final eth = (i % 3 == 0) ? 0.35 : 0.0;
-    return NfUsageBarDay(
-      isoDate: iso,
-      shortLabel: count <= 7 ? weekLabels[dt.weekday - 1] : '${dt.day}',
-      wifiGb: double.parse(wifi.toStringAsFixed(2)),
-      cellularGb: double.parse(cell.toStringAsFixed(2)),
-      ethernetGb: eth,
-      isToday: i == count - 1,
-    );
-  });
-}
-
 /// S-30 · Usage tab (NAV §4.5): violet hero with Doto total, 7d/30d stacked bars,
 /// link filter chips, Today & Month glass tiles, and per-link segmented budget arcs.
 class UsageScreen extends ConsumerStatefulWidget {
@@ -107,21 +88,36 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
   String? _filterTransport;
   int? _selectedBarIdx;
 
+  String _formatVolume(double gb) {
+    final bytes = (gb * 1024 * 1024 * 1024).round();
+    return formatBytesCompact(bytes);
+  }
+
   @override
   Widget build(BuildContext context) {
     final nf = context.nf;
     final snap = ref.watch(tunnelControllerProvider).snapshot;
+    ref.watch(usageLedgerProvider);
+    final ledger = ref.read(usageLedgerProvider.notifier);
     final links = snap.links.whereType<LinkSnapshot>().toList();
-    final days = buildUsageDays(_range == '7 days' ? 7 : 30);
+
+    final days = ledger.buildDays(_range == '7 days' ? 7 : 30);
     final selectedDay = days[_selectedBarIdx ?? (days.length - 1)];
-    final todayTotal = days.last.totalGb;
-    final monthTotal = buildUsageDays(30).fold<double>(0, (s, d) => s + d.totalGb);
+    final todayBytes = ledger.todayTotalBytes();
+    final monthBytes = ledger.totalBytesForDays(30);
+    final heroSplit = formatBytesSplit(todayBytes);
+    final todaySplit = formatBytesSplit(todayBytes);
+    final monthSplit = formatBytesSplit(monthBytes);
+    final totalLinksBytes = links.fold<int>(0, (s, l) => s + l.bytesUsedToday);
     final cellLink = links
         .where((l) => l.transport == LinkTransport.cellular)
         .firstOrNull;
-    final cellUsedGb = (cellLink?.bytesUsedToday ?? 512 * 1024 * 1024) /
-        (1024 * 1024 * 1024);
-    final cellBudgetGb = (cellLink?.budgetMb ?? 1024) / 1024.0;
+    final cellUsedBytes = cellLink?.bytesUsedToday ?? 0;
+    final cellUsedGb = cellUsedBytes / (1024 * 1024 * 1024);
+    final cellBudgetMb = cellLink?.budgetMb;
+    final cellBudgetGb = cellBudgetMb != null ? cellBudgetMb / 1024.0 : 0.0;
+    final heroVal = heroSplit.value;
+    final heroUnit = heroSplit.unit;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final singleCol = textScale >= 1.8;
 
@@ -156,13 +152,13 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       NfDotNumeral(
-                        value: todayTotal.toStringAsFixed(1),
+                        value: heroVal,
                         hero: false,
                         fontSize: 60,
-                        semanticLabel: '${todayTotal.toStringAsFixed(1)} gigabytes today',
+                        semanticLabel: '$heroVal $heroUnit used today',
                       ),
                       const SizedBox(width: NfSpace.sm),
-                      Text('GB', style: NfType.labelMono(nf.textSecondary)),
+                      Text(heroUnit, style: NfType.labelMono(nf.textSecondary)),
                     ],
                   ),
                   Text('used today across connections', style: NfType.bodyS(nf.textSecondary)),
@@ -217,9 +213,13 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              '${selectedDay.isoDate} · ${selectedDay.totalGb.toStringAsFixed(2)} GB',
-                              style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                            Expanded(
+                              child: Text(
+                                '${selectedDay.isoDate} · ${_formatVolume(selectedDay.totalGb)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                              ),
                             ),
                             NfButton(
                               label: 'View day',
@@ -243,69 +243,135 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                   // Today & Month glass stat tiles (1 col at 2.0 text scale)
                   if (singleCol) ...[
                     NfStatTile(
-                      value: todayTotal.toStringAsFixed(1),
-                      unit: 'GB',
+                      value: todaySplit.value,
+                      unit: todaySplit.unit,
                       label: 'Today',
+                      accentColor: nf.primary,
                     ),
                     const SizedBox(height: NfSpace.sm),
                     NfStatTile(
-                      value: monthTotal.toStringAsFixed(1),
-                      unit: 'GB',
+                      value: monthSplit.value,
+                      unit: monthSplit.unit,
                       label: 'Last 30 days',
+                      accentColor: nf.violet,
                     ),
                   ] else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: NfStatTile(
-                            value: todayTotal.toStringAsFixed(1),
-                            unit: 'GB',
-                            label: 'Today',
-                          ),
-                        ),
-                        const SizedBox(width: NfSpace.sm),
-                        Expanded(
-                          child: NfStatTile(
-                            value: monthTotal.toStringAsFixed(1),
-                            unit: 'GB',
-                            label: 'Last 30 days',
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: NfSpace.md),
-                  // Mobile data budget segmented arc (NF-12, REF-L1 Resource Usage)
-                  Container(
-                    padding: const EdgeInsets.all(NfSpace.lg),
-                    decoration: BoxDecoration(
-                      color: nf.surface1,
-                      borderRadius: NfRadius.brLg,
-                      border: Border.all(color: nf.borderDefault),
-                      boxShadow: nf.cardShadows,
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Mobile data budget', style: NfType.titleM(nf.textPrimary)),
-                            NfButton(
-                              label: 'Adjust',
-                              size: NfButtonSize.small,
-                              variant: NfButtonVariant.ghost,
-                              onPressed: () => context.go('/links'),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: NfStatTile(
+                              value: todaySplit.value,
+                              unit: todaySplit.unit,
+                              label: 'Today',
+                              accentColor: nf.primary,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: NfSpace.sm),
-                        NfSegArc(
-                          fraction: cellBudgetGb > 0 ? cellUsedGb / cellBudgetGb : 0,
-                          primaryValue: '${(cellUsedGb * 1024).round()} MB',
-                          subtitle: 'of ${cellBudgetGb.toStringAsFixed(1)} GB daily limit',
-                        ),
-                      ],
+                          ),
+                          const SizedBox(width: NfSpace.sm),
+                          Expanded(
+                            child: NfStatTile(
+                              value: monthSplit.value,
+                              unit: monthSplit.unit,
+                              label: 'Last 30 days',
+                              accentColor: nf.violet,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  if (links.isNotEmpty) ...[
+                    const SizedBox(height: NfSpace.md),
+                    Container(
+                      padding: const EdgeInsets.all(NfSpace.lg),
+                      decoration: BoxDecoration(
+                        color: nf.surface1,
+                        borderRadius: NfRadius.brLg,
+                        border: Border.all(color: nf.borderDefault),
+                        boxShadow: nf.cardShadows,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Live usage by connection',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: NfType.titleM(nf.textPrimary),
+                                ),
+                              ),
+                              Text(
+                                'Real-time',
+                                style: NfType.labelMono(nf.mint),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: NfSpace.md),
+                          for (var i = 0; i < links.length; i++) ...[
+                            _LiveConnectionUsageRow(
+                              link: links[i],
+                              totalBytes: math.max(1, totalLinksBytes),
+                              onTap: () => context.go('/links/${links[i].id}'),
+                            ),
+                            if (i < links.length - 1) const SizedBox(height: NfSpace.md),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (cellLink != null) ...[
+                    const SizedBox(height: NfSpace.md),
+                    // Mobile data budget segmented arc (NF-12, REF-L1 Resource Usage)
+                    Container(
+                      padding: const EdgeInsets.all(NfSpace.lg),
+                      decoration: BoxDecoration(
+                        color: nf.surface1,
+                        borderRadius: NfRadius.brLg,
+                        border: Border.all(color: nf.borderDefault),
+                        boxShadow: nf.cardShadows,
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Mobile data budget',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: NfType.titleM(nf.textPrimary),
+                                ),
+                              ),
+                              NfButton(
+                                label: 'Adjust',
+                                size: NfButtonSize.small,
+                                variant: NfButtonVariant.ghost,
+                                onPressed: () => context.go('/links/${cellLink.id}'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: NfSpace.sm),
+                          if (cellBudgetMb != null && cellBudgetMb > 0)
+                            NfSegArc(
+                              fraction: cellBudgetGb > 0 ? cellUsedGb / cellBudgetGb : 0,
+                              primaryValue: formatBytesCompact(cellUsedBytes),
+                              subtitle: 'of ${cellBudgetGb.toStringAsFixed(1)} GB daily limit',
+                            )
+                          else
+                            NfSegArc(
+                              fraction: 0,
+                              primaryValue: formatBytesCompact(cellUsedBytes),
+                              subtitle: 'No daily limit set',
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -322,16 +388,25 @@ class DayDetailScreen extends ConsumerWidget {
 
   final String isoDay;
 
+  String _fmtVol(double gb) =>
+      formatBytesCompact((gb * 1024 * 1024 * 1024).round());
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nf = context.nf;
-    final day = buildUsageDays(30)
-            .where((d) => d.isoDate == isoDay)
-            .firstOrNull ??
-        buildUsageDays(7).last;
+    final snap = ref.watch(tunnelControllerProvider).snapshot;
+    ref.watch(usageLedgerProvider);
+    final ledger = ref.read(usageLedgerProvider.notifier);
+    final days30 = ledger.buildDays(30);
+    final day = days30.where((d) => d.isoDate == isoDay).firstOrNull ?? days30.last;
+    final daySplit = formatBytesSplit((day.totalGb * 1024 * 1024 * 1024).round());
+    final links = snap.links.whereType<LinkSnapshot>().toList();
+    final wifi = links.where((l) => l.transport == LinkTransport.wifi).firstOrNull;
+    final cell = links.where((l) => l.transport == LinkTransport.cellular).firstOrNull;
+    final eth = links.where((l) => l.transport == LinkTransport.ethernet).firstOrNull;
     final sparkPoints = ref
         .read(linkHistoryRepositoryProvider)
-        .speedSeries('wifi-1')
+        .speedSeries(LinkHistoryRepository.tunnelSeriesId)
         .map((p) => p.downMbps)
         .toList();
 
@@ -353,8 +428,8 @@ class DayDetailScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       NfStatTile(
-                        value: day.totalGb.toStringAsFixed(2),
-                        unit: 'GB',
+                        value: daySplit.value,
+                        unit: daySplit.unit,
                         label: 'Total across all connections',
                         sparkline: NfSpark(points: sparkPoints),
                       ),
@@ -370,26 +445,30 @@ class DayDetailScreen extends ConsumerWidget {
                             NfListRow(
                               leadingIcon: NfIconData.wifi,
                               leadingTint: nf.linkWifi,
-                              title: 'Home Wi-Fi 5 GHz',
-                              subtitle: 'Unmetered · Aggregate',
-                              trailingValue: '${day.wifiGb.toStringAsFixed(2)} GB',
+                              title: wifi?.displayName ?? 'Wi-Fi',
+                              subtitle: wifi != null
+                                  ? 'Unmetered · ${wifi.role.name}'
+                                  : 'Unmetered',
+                              trailingValue: _fmtVol(day.wifiGb),
                             ),
                             Container(height: 1, color: nf.borderSubtle),
                             NfListRow(
                               leadingIcon: NfIconData.cellular,
                               leadingTint: nf.linkCellular,
-                              title: 'Jio 5G · Mobile data',
-                              subtitle: 'Daily budget 1 GB',
-                              trailingValue: '${day.cellularGb.toStringAsFixed(2)} GB',
+                              title: cell?.displayName ?? 'Mobile data',
+                              subtitle: cell?.budgetMb != null
+                                  ? 'Daily budget ${cell!.budgetMb! >= 1000 ? '${(cell.budgetMb! / 1000).toStringAsFixed(1)} GB' : '${cell.budgetMb} MB'}'
+                                  : 'No daily limit',
+                              trailingValue: _fmtVol(day.cellularGb),
                             ),
-                            if (day.ethernetGb > 0) ...[
+                            if (day.ethernetGb > 0 || eth != null) ...[
                               Container(height: 1, color: nf.borderSubtle),
                               NfListRow(
                                 leadingIcon: NfIconData.ethernet,
                                 leadingTint: nf.linkEthernet,
-                                title: 'USB-C Gigabit Ethernet',
-                                subtitle: 'Aggregate',
-                                trailingValue: '${day.ethernetGb.toStringAsFixed(2)} GB',
+                                title: eth?.displayName ?? 'Ethernet',
+                                subtitle: eth?.role.name ?? 'Aggregate',
+                                trailingValue: _fmtVol(day.ethernetGb),
                               ),
                             ],
                           ],
@@ -402,6 +481,95 @@ class DayDetailScreen extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LiveConnectionUsageRow extends StatelessWidget {
+  const _LiveConnectionUsageRow({
+    required this.link,
+    required this.totalBytes,
+    required this.onTap,
+  });
+
+  final LinkSnapshot link;
+  final int totalBytes;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final nf = context.nf;
+    final (accent, glyph, _) = linkTransportMeta(nf, link.transport);
+    final share = (link.bytesUsedToday / totalBytes).clamp(0.0, 1.0);
+    final downFmt = formatLiveSpeed(link.downMbps);
+    final upFmt = formatLiveSpeed(link.upMbps);
+    final isMoving = link.downMbps > 0.005 || link.upMbps > 0.005;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withValues(alpha: 0.14),
+                  border: Border.all(color: accent.withValues(alpha: 0.30)),
+                ),
+                child: Center(
+                  child: NfIcon(glyph, size: 15, color: accent),
+                ),
+              ),
+              const SizedBox(width: NfSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      link.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NfType.bodyM(nf.textPrimary, weight: FontWeight.w500),
+                    ),
+                    Text(
+                      isMoving
+                          ? '↓ ${downFmt.value} ${downFmt.unit} · ↑ ${upFmt.value} ${upFmt.unit}'
+                          : (link.state == 'ready' ? 'Idle · Ready' : link.state),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NfType.labelMono(isMoving ? nf.mint : nf.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: NfSpace.sm),
+              Text(
+                formatBytesCompact(link.bytesUsedToday),
+                style: NfType.labelMono(nf.textPrimary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: NfRadius.brPill,
+            child: Container(
+              height: 4,
+              width: double.infinity,
+              color: nf.track,
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: link.bytesUsedToday <= 0 ? 0.0 : share.clamp(0.04, 1.0),
+                child: Container(color: accent),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/bridge/bond_api.g.dart';
@@ -21,6 +22,8 @@ class NfGlowCard extends StatefulWidget {
     this.topAppBar,
     this.bottomPadding = NfSpace.s32,
     this.topCorners = false,
+    this.activity = 0.0,
+    this.speedMbps = 0.0,
   });
 
   final GlowKind kind;
@@ -29,6 +32,8 @@ class NfGlowCard extends StatefulWidget {
   final Widget? topAppBar;
   final double bottomPadding;
   final bool topCorners;
+  final double activity;
+  final double speedMbps;
 
   @override
   State<NfGlowCard> createState() => _NfGlowCardState();
@@ -36,12 +41,22 @@ class NfGlowCard extends StatefulWidget {
 
 class _NfGlowCardState extends State<NfGlowCard>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  late final Ticker _ticker;
+  final ValueNotifier<double> _phaseNotifier = ValueNotifier<double>(0.5);
+  Duration _lastElapsed = Duration.zero;
+  double _phase = 0.25;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this);
+    _ticker = createTicker(_onTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
     _syncAnimation();
   }
 
@@ -53,20 +68,57 @@ class _NfGlowCardState extends State<NfGlowCard>
     }
   }
 
-  void _syncAnimation() {
-    final spec = glowSpecs[widget.kind]!;
-    if (!spec.animated || spec.pulse == Duration.zero) {
-      _controller.stop();
-      _controller.value = 0.5;
+  double _speedFactor() {
+    if (widget.speedMbps > 0.01) {
+      return (math.log(1.0 + widget.speedMbps) / math.log(301.0)).clamp(0.0, 1.0);
+    }
+    return widget.activity.clamp(0.0, 1.0);
+  }
+
+  void _onTick(Duration elapsed) {
+    if (_lastElapsed == Duration.zero) {
+      _lastElapsed = elapsed;
       return;
     }
-    _controller.duration = spec.pulse;
-    unawaited(_controller.repeat(reverse: !spec.isShimmer));
+    final dtMs = (elapsed - _lastElapsed).inMicroseconds / 1000.0;
+    _lastElapsed = elapsed;
+    if (dtMs <= 0) return;
+
+    final spec = glowSpecs[widget.kind]!;
+    final double periodMs;
+    if (widget.kind == GlowKind.bonded) {
+      // Smoothly accelerates emerald sweep cadence as real-time internet speed increases:
+      // 5.0 s calm idle -> 2.4 s moderate (Usage rhythm) -> 1.25 s high speed.
+      periodMs = 5000.0 - _speedFactor() * 3750.0;
+    } else {
+      periodMs = spec.pulse.inMilliseconds.toDouble().clamp(400.0, 10000.0);
+    }
+
+    _phase = (_phase + (dtMs / periodMs)) % 1.0;
+    _phaseNotifier.value = _phase;
+  }
+
+  void _syncAnimation() {
+    final spec = glowSpecs[widget.kind]!;
+    final shouldRun = spec.animated && spec.pulse > Duration.zero && !_reduceMotion;
+    if (!shouldRun) {
+      if (_ticker.isActive) {
+        _ticker.stop();
+      }
+      _lastElapsed = Duration.zero;
+      _phaseNotifier.value = 0.5;
+      return;
+    }
+    if (!_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      unawaited(_ticker.start());
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
+    _phaseNotifier.dispose();
     super.dispose();
   }
 
@@ -94,7 +146,7 @@ class _NfGlowCardState extends State<NfGlowCard>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [spec.fade, spec.fade, spec.mid, spec.core],
-                  stops: const [0.0, 0.30, 0.70, 1.0],
+                  stops: const [0.0, 0.38, 0.72, 1.0],
                 )
               : LinearGradient(
                   begin: Alignment.topLeft,
@@ -106,35 +158,154 @@ class _NfGlowCardState extends State<NfGlowCard>
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            // Layer 3: Bottom-centered radial bloom (Obsidian)
+            // Layer 3: Speed-reactive sweeping aurora glow (Obsidian) + daylight wash breath (Frost).
+            // Security glow & reduce-motion stay strictly static.
             if (nf.isDark)
               Positioned.fill(
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) {
-                    final t = shouldAnimate ? _controller.value : 0.5;
-                    final opacity = spec.isShimmer
-                        ? 0.55
-                        : 0.52 + (math.sin(t * math.pi) - 0.5) * 0.16;
-                    final centerX = spec.isShimmer ? -0.6 + t * 2.2 : 0.0;
-                    return Opacity(
-                      opacity: opacity.clamp(0.35, 0.72),
-                      child: DecoratedBox(
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _phaseNotifier,
+                    builder: (context, tVal, _) {
+                      final t = shouldAnimate ? tVal : 0.5;
+                      final energy = _speedFactor();
+                      final isBondedSweep = widget.kind == GlowKind.bonded;
+                      final wave = 0.5 + 0.5 * math.sin(t * math.pi * 2);
+                      final sweep = math.sin(t * math.pi * 2);
+                      final counterSweep = math.cos(t * math.pi * 2);
+
+                      final primaryOpacity = spec.isShimmer
+                          ? 0.60
+                          : isBondedSweep
+                              ? (0.48 + energy * 0.26 + (wave - 0.5) * 0.14).clamp(0.42, 0.84)
+                              : (0.46 + (wave - 0.5) * 0.22 + energy * 0.10).clamp(0.36, 0.76);
+                      final primaryRadius = spec.isShimmer
+                          ? 1.10
+                          : isBondedSweep
+                              ? (1.02 + energy * 0.22 + wave * 0.08)
+                              : (0.98 + wave * 0.18 + energy * 0.08);
+                      final centerX = spec.isShimmer
+                          ? -0.65 + t * 2.3
+                          : isBondedSweep
+                              ? sweep * (0.48 + energy * 0.30)
+                              : sweep * 0.16;
+                      final centerY = spec.isShimmer
+                          ? 1.06
+                          : isBondedSweep
+                              ? (1.04 - energy * 0.08 - wave * 0.05)
+                              : (1.08 - wave * 0.10);
+                      final haloAlpha = spec.animated
+                          ? (0.05 + wave * 0.06 + energy * 0.11).clamp(0.05, 0.24)
+                          : 0.06;
+                      final rimPeak = (0.5 + (centerX * 0.36)).clamp(0.14, 0.86);
+                      final rimAlpha = spec.animated
+                          ? (0.20 + wave * 0.18 + energy * 0.26).clamp(0.16, 0.66)
+                          : 0.18;
+
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Primary bottom-horizon sweeping emerald / state bloom
+                          Opacity(
+                            opacity: primaryOpacity,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: RadialGradient(
+                                  center: Alignment(centerX, centerY),
+                                  radius: primaryRadius,
+                                  colors: [
+                                    spec.accent.withValues(alpha: 0.42 + energy * 0.16),
+                                    spec.core,
+                                    spec.mid.withValues(alpha: 0.46),
+                                    NfColors.transparent,
+                                  ],
+                                  stops: const [0.0, 0.22, 0.60, 1.0],
+                                ),
+                              ),
+                            ),
+                          ),
+                          // Counter-drifting secondary corner depth bloom (Usage / Body Age parallax)
+                          if (isBondedSweep || spec.isShimmer)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: RadialGradient(
+                                  center: Alignment(-centerX * 0.72, 0.96 + counterSweep * 0.05),
+                                  radius: 0.86 + energy * 0.14,
+                                  colors: [
+                                    spec.accent.withValues(alpha: 0.14 + energy * 0.12),
+                                    spec.core.withValues(alpha: 0.24),
+                                    NfColors.transparent,
+                                  ],
+                                  stops: const [0.0, 0.42, 1.0],
+                                ),
+                              ),
+                            ),
+                          // Subtle atmospheric halo behind the center gauge rising with speed
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: Alignment(centerX * 0.35, 0.12 - wave * 0.06),
+                                radius: 0.82 + energy * 0.14,
+                                colors: [
+                                  spec.accent.withValues(alpha: haloAlpha),
+                                  NfColors.transparent,
+                                ],
+                                stops: const [0.0, 1.0],
+                              ),
+                            ),
+                          ),
+                          // Luminous bottom-horizon sweeping rim above the stacked sheet
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              height: 2.0,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    NfColors.transparent,
+                                    spec.core.withValues(alpha: rimAlpha * 0.55),
+                                    spec.accent.withValues(alpha: rimAlpha),
+                                    spec.core.withValues(alpha: rimAlpha * 0.55),
+                                    NfColors.transparent,
+                                  ],
+                                  stops: [
+                                    0.02,
+                                    (rimPeak - 0.16).clamp(0.04, 0.94),
+                                    rimPeak,
+                                    (rimPeak + 0.16).clamp(0.06, 0.96),
+                                    0.98,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              )
+            else if (shouldAnimate)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _phaseNotifier,
+                    builder: (context, tVal, _) {
+                      final wave = 0.5 + 0.5 * math.sin(tVal * math.pi * 2);
+                      final energy = _speedFactor();
+                      return DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
-                            center: Alignment(centerX, 1.08),
-                            radius: 1.05,
+                            center: Alignment(math.sin(tVal * math.pi * 2) * 0.45, 0.96),
+                            radius: 0.95 + wave * 0.16 + energy * 0.10,
                             colors: [
-                              spec.core,
-                              spec.mid.withValues(alpha: 0.45),
+                              spec.accent.withValues(alpha: 0.12 + wave * 0.08 + energy * 0.08),
                               NfColors.transparent,
                             ],
-                            stops: const [0.0, 0.55, 1.0],
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             // Layer 4: Subtle 3% monochrome grain (stops OLED banding — PALETTE §7.1)

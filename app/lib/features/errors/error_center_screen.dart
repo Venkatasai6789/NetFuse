@@ -199,6 +199,7 @@ class RecoveryScreen extends ConsumerWidget {
       onPrimary: () async {
         if (isCrash) {
           await ref.read(bootStateProvider.notifier).clearCrash();
+          ref.read(bootStateProvider.notifier).dismissKilledRecovery();
           if (context.mounted) context.go('/home/diagnostics/send');
         } else {
           await ref.read(bondHostPortProvider).openBatterySettings();
@@ -210,6 +211,7 @@ class RecoveryScreen extends ConsumerWidget {
       onSecondary: () async {
         if (isCrash) {
           await ref.read(bootStateProvider.notifier).clearCrash();
+          ref.read(bootStateProvider.notifier).dismissKilledRecovery();
         } else {
           ref.read(bootStateProvider.notifier).dismissKilledRecovery();
           await ref
@@ -222,6 +224,7 @@ class RecoveryScreen extends ConsumerWidget {
       onExit: () async {
         if (isCrash) {
           await ref.read(bootStateProvider.notifier).clearCrash();
+          ref.read(bootStateProvider.notifier).dismissKilledRecovery();
         } else {
           ref.read(bootStateProvider.notifier).dismissKilledRecovery();
         }
