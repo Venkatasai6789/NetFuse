@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -201,6 +202,7 @@ void main() {
               ),
             ],
             child: MaterialApp(
+              debugShowCheckedModeBanner: false,
               theme: NfTheme.obsidian(),
               home: const BoostScreen(),
             ),
@@ -273,6 +275,7 @@ void main() {
               ),
             ],
             child: MaterialApp(
+              debugShowCheckedModeBanner: false,
               theme: NfTheme.obsidian(),
               home: const BoostScreen(),
             ),
@@ -322,6 +325,7 @@ void main() {
               netFuseDbProvider.overrideWithValue(db),
             ],
             child: MaterialApp(
+              debugShowCheckedModeBanner: false,
               theme: NfTheme.obsidian(),
               home: const BoostPlayerScreen(),
             ),
@@ -334,6 +338,112 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Audio track'), findsOneWidget);
         expect(find.textContaining('AC-3'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'BoostPlayerScreen enforces landscape on open, restores orientations on close, and handles lock/skip without overflow',
+      (tester) async {
+        final platformCalls = <MethodCall>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              platformCalls.add(call);
+              return null;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        for (final cfg in [
+          (size: const Size(852, 393), scale: 1.0, mode: ThemeMode.dark),
+          (size: const Size(640, 360), scale: 2.0, mode: ThemeMode.light),
+          (size: const Size(360, 640), scale: 2.0, mode: ThemeMode.dark),
+        ]) {
+          platformCalls.clear();
+          tester.view.physicalSize = cfg.size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final fakeBoost = FakeBoostHostApi(
+            initialMode: AppMode.onDeviceBoost,
+          );
+          final db = NetFuseDb(NativeDatabase.memory());
+          await fakeBoost.play(
+            'https://example.com/movie.m3u8',
+            'Big Buck Bunny 4K',
+            allowCellular: true,
+          );
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                boostHostPortProvider.overrideWithValue(fakeBoost),
+                fakeBoostHostApiProvider.overrideWithValue(fakeBoost),
+                netFuseDbProvider.overrideWithValue(db),
+              ],
+              child: MediaQuery(
+                data: MediaQueryData(
+                  size: cfg.size,
+                  textScaler: TextScaler.linear(cfg.scale),
+                ),
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: cfg.mode == ThemeMode.dark
+                      ? NfTheme.obsidian()
+                      : NfTheme.frost(),
+                  home: const BoostPlayerScreen(),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final orientCalls = platformCalls
+              .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+              .toList();
+          expect(orientCalls, isNotEmpty);
+          expect(
+            orientCalls.first.arguments,
+            containsAll([
+              'DeviceOrientation.landscapeLeft',
+              'DeviceOrientation.landscapeRight',
+            ]),
+          );
+
+          // Skip forward 10s
+          await tester.tap(find.bySemanticsLabel('Forward 10 seconds'));
+          await tester.pump();
+          expect(find.text('+10s'), findsOneWidget);
+
+          // Lock & unlock controls
+          await tester.tap(find.bySemanticsLabel('Lock controls'));
+          await tester.pumpAndSettle();
+          expect(find.text('Controls locked · Tap to unlock'), findsOneWidget);
+          expect(find.text('Audio'), findsNothing);
+
+          await tester.tap(find.text('Controls locked · Tap to unlock'));
+          await tester.pumpAndSettle();
+          expect(find.text('Audio'), findsOneWidget);
+
+          // Unmount and ensure orientation & edgeToEdge are restored
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          final restoreOrient = platformCalls
+              .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+              .last;
+          expect(
+            restoreOrient.arguments,
+            contains('DeviceOrientation.portraitUp'),
+          );
+
+          fakeBoost.dispose();
+          await db.close();
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        }
       },
     );
   });
