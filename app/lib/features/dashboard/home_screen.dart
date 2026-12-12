@@ -12,8 +12,10 @@ import '../../core/router/boot_state.dart';
 import '../../core/theme/theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/bridge/bond_api.g.dart';
+import '../../data/bridge/boost_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
 import '../../data/repositories/repositories.dart';
+import '../boost/boost_controller.dart';
 import '../errors/error_presenter_host.dart';
 import 'tunnel_controller.dart';
 
@@ -170,11 +172,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  Future<void> _handleModeSwitch(AppMode target) async {
+    final boostCtrl = ref.read(boostControllerProvider.notifier);
+    final boostState = ref.read(boostControllerProvider);
+    if (boostState.mode == target) return;
+
+    if (target == AppMode.onDeviceBoost) {
+      final snap = ref.read(tunnelControllerProvider).snapshot;
+      final vpnActive = snap.phase != TunnelPhase.idle && snap.phase != TunnelPhase.failed;
+      if (vpnActive) {
+        final ok = await NfBottomSheet.show<bool>(
+          context,
+          child: NfBottomSheet(
+            title: 'Switch to On-Device Boost?',
+            message:
+                'VPS / VPN mode is currently active for external apps. Switching will disconnect the VPN cleanly.',
+            primaryLabel: 'Disconnect VPN & switch',
+            onPrimary: () => Navigator.of(context, rootNavigator: true).pop(true),
+            secondaryLabel: 'Cancel',
+            onSecondary: () => Navigator.of(context, rootNavigator: true).pop(false),
+          ),
+        );
+        if (ok != true || !mounted) return;
+      }
+    } else if (boostState.activeCount > 0) {
+      final ok = await NfBottomSheet.show<bool>(
+        context,
+        child: NfBottomSheet(
+          title: 'Switch to VPS / VPN Mode?',
+          message:
+              '${boostState.activeCount} on-device transfer(s) are running. Switching will pause them while VPS / VPN is active.',
+          primaryLabel: 'Pause Boost & switch',
+          onPrimary: () => Navigator.of(context, rootNavigator: true).pop(true),
+          secondaryLabel: 'Cancel',
+          onSecondary: () => Navigator.of(context, rootNavigator: true).pop(false),
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    await boostCtrl.setAppMode(target);
+  }
+
   @override
   Widget build(BuildContext context) {
     final nf = context.nf;
     final l10n = AppLocalizations.of(context);
     final uiState = ref.watch(tunnelControllerProvider);
+    final boostState = ref.watch(boostControllerProvider);
+    final isOnDeviceMode = boostState.mode == AppMode.onDeviceBoost;
     final boot = ref.watch(bootStateProvider);
     final settings = ref.watch(appSettingsProvider);
     final unreadErrors = ref.watch(unreadErrorCountProvider);
@@ -186,15 +232,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final stale = uiState.freshness == Freshness.stale;
     final lostService = uiState.freshness == Freshness.lost;
 
-    final showUpload = uiState.showUploadAxis;
-    final mainValue = showUpload ? snap.bondedUpMbps : snap.bondedDownMbps;
+    final showUpload = !isOnDeviceMode && uiState.showUploadAxis;
+    final mainValue = isOnDeviceMode
+        ? boostState.totalDownMbps
+        : (showUpload ? snap.bondedUpMbps : snap.bondedDownMbps);
     final mainFmt = formatLiveSpeed(mainValue);
-    final downFmt = formatLiveSpeed(snap.bondedDownMbps);
+    final downFmt = formatLiveSpeed(
+      isOnDeviceMode ? boostState.totalDownMbps : snap.bondedDownMbps,
+    );
     final upFmt = formatLiveSpeed(snap.bondedUpMbps);
     final mainUnit = showUpload ? '${mainFmt.unit} up' : '${mainFmt.unit} down';
-    final companionText = showUpload
-        ? '↓ ${downFmt.value} ${downFmt.unit} down'
-        : '↑ ${upFmt.value} ${upFmt.unit} up';
+    final companionText = isOnDeviceMode
+        ? '${boostState.activeCount} active · No VPS'
+        : (showUpload
+            ? '↓ ${downFmt.value} ${downFmt.unit} down'
+            : '↑ ${upFmt.value} ${upFmt.unit} up');
+    final showBoostRing = isOnDeviceMode && boostState.activeCount > 0;
+    final heroGlow = isOnDeviceMode
+        ? (showBoostRing ? GlowKind.bonded : GlowKind.connecting)
+        : vm.glow;
+    final heroPillText = isOnDeviceMode
+        ? (showBoostRing ? 'BOOSTING · ${links.length} LINKS' : 'ON-DEVICE · NO VPS')
+        : vm.pillText;
+    final heroPillTone = isOnDeviceMode
+        ? (showBoostRing ? NfPillTone.bonded : NfPillTone.info)
+        : vm.pillTone;
     final isSmallPhone = MediaQuery.sizeOf(context).width <= 370;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final singleColTiles = textScale >= 1.8;
@@ -230,15 +292,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             children: [
               // Hero Glow Header Card
               NfGlowCard(
-                kind: vm.glow,
-                activity: heroActivity,
-                speedMbps: vm.showSpeedRing ? combinedMbps : 0.0,
+                kind: heroGlow,
+                activity: isOnDeviceMode
+                    ? (showBoostRing ? 0.75 : 0.15)
+                    : heroActivity,
+                speedMbps: isOnDeviceMode
+                    ? (showBoostRing ? boostState.totalDownMbps : 0.0)
+                    : (vm.showSpeedRing ? combinedMbps : 0.0),
                 minHeight: isSmallPhone ? 364 : 412,
                 bottomPadding: NfSpace.s40 + NfSpace.sm,
                 topAppBar: NfAppBar.home(
                   title: l10n.appName,
-                  subtitle:
-                      '${DateFormat('EEE, d MMM').format(DateTime.now())} · ${snap.activeServerName ?? 'Automatic'}',
+                  subtitle: isOnDeviceMode
+                      ? '${DateFormat('EEE, d MMM').format(DateTime.now())} · On-Device Boost (No VPS)'
+                      : '${DateFormat('EEE, d MMM').format(DateTime.now())} · ${snap.activeServerName ?? 'Automatic'}',
                   actions: [
                     NfIconButton(
                       icon: NfIconData.bell,
@@ -254,108 +321,143 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   children: [
                     const SizedBox(height: NfSpace.sm),
                     // Dark uses Tick Ring + Doto Numeral (REF-D1); Light uses Dotted Dial (REF-L1/L2)
-                    if (vm.showSpeedRing && !nf.isDark)
+                    if (!isOnDeviceMode && vm.showSpeedRing && !nf.isDark)
                       NfDotDial(
                         diameter: isSmallPhone ? 236 : 272,
                         progress: (mainValue / math.max(10.0, snap.peakDownMbps)).clamp(0.0, 1.0),
                         valueText: mainFmt.value,
                         caption: mainUnit,
-                        pillLabel: vm.pillText,
-                        pillTone: vm.pillTone,
+                        pillLabel: heroPillText,
+                        pillTone: heroPillTone,
                         onTap: () => ref.read(tunnelControllerProvider.notifier).toggleRateAxis(),
                         onPillTap: () => _openWhyThisModeSheet(context, snap),
                       )
                     else
                       NfTickRing(
                         diameter: isSmallPhone ? 208 : 244,
-                        value: vm.showSpeedRing ? mainValue : 0,
+                        value: (showBoostRing || (!isOnDeviceMode && vm.showSpeedRing)) ? mainValue : 0,
                         peak: math.max(mainValue, math.max(10.0, snap.peakDownMbps)),
                         variant: NfTickRingVariant.arc,
-                        activeColor: glowSpecs[vm.glow]!.accent,
-                        onLongPress: vm.showSpeedRing
+                        activeColor: glowSpecs[heroGlow]!.accent,
+                        onLongPress: (!isOnDeviceMode && vm.showSpeedRing)
                             ? () => setState(() => _showPeakTooltip = !_showPeakTooltip)
                             : null,
-                        semanticLabel: vm.showSpeedRing
-                            ? '${vm.pillText}, ${mainFmt.value} ${mainFmt.unit}'
-                            : vm.pillText,
-                        center: vm.showSpeedRing
-                            ? Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  NfDotNumeral(
-                                    value: mainFmt.value,
-                                    fontSize: isSmallPhone ? 52 : 64,
-                                    semanticLabel: '${mainFmt.value} ${mainFmt.unit}',
-                                  ),
-                                  const SizedBox(height: NfSpace.xs),
-                                  Semantics(
-                                    button: true,
-                                    label: 'Switch speed axis, currently $mainUnit',
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () => ref
-                                          .read(tunnelControllerProvider.notifier)
-                                          .toggleRateAxis(),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: NfSpace.md,
-                                          vertical: 4,
+                        semanticLabel: (showBoostRing || (!isOnDeviceMode && vm.showSpeedRing))
+                            ? '$heroPillText, ${mainFmt.value} ${mainFmt.unit}'
+                            : heroPillText,
+                        center: isOnDeviceMode
+                            ? (showBoostRing
+                                ? Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      NfDotNumeral(
+                                        value: mainFmt.value,
+                                        fontSize: isSmallPhone ? 52 : 64,
+                                        semanticLabel: '${mainFmt.value} ${mainFmt.unit}',
+                                      ),
+                                      const SizedBox(height: NfSpace.xs),
+                                      Text('↓ $mainUnit', style: NfType.chipMono(nf.textPrimary)),
+                                      const SizedBox(height: 5),
+                                      Text(companionText, style: NfType.labelMono(nf.textSecondary)),
+                                    ],
+                                  )
+                                : GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => context.go('/boost'),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        NfIcon(NfIconData.boost, size: 34, color: nf.mint),
+                                        const SizedBox(height: NfSpace.sm),
+                                        Text('Open Boost', style: NfType.titleM(nf.textPrimary)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Download & stream',
+                                          style: NfType.labelMono(nf.textSecondary),
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: nf.surface2.withValues(alpha: 0.78),
-                                          borderRadius: NfRadius.brPill,
-                                          border: Border.all(
-                                            color: glowSpecs[vm.glow]!.accent.withValues(alpha: 0.34),
+                                      ],
+                                    ),
+                                  ))
+                            : (vm.showSpeedRing
+                                ? Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      NfDotNumeral(
+                                        value: mainFmt.value,
+                                        fontSize: isSmallPhone ? 52 : 64,
+                                        semanticLabel: '${mainFmt.value} ${mainFmt.unit}',
+                                      ),
+                                      const SizedBox(height: NfSpace.xs),
+                                      Semantics(
+                                        button: true,
+                                        label: 'Switch speed axis, currently $mainUnit',
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () => ref
+                                              .read(tunnelControllerProvider.notifier)
+                                              .toggleRateAxis(),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: NfSpace.md,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: nf.surface2.withValues(alpha: 0.78),
+                                              borderRadius: NfRadius.brPill,
+                                              border: Border.all(
+                                                color: glowSpecs[vm.glow]!.accent.withValues(alpha: 0.34),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              showUpload ? '↑ $mainUnit' : '↓ $mainUnit',
+                                              style: NfType.chipMono(nf.textPrimary),
+                                            ),
                                           ),
                                         ),
-                                        child: Text(
-                                          showUpload ? '↑ $mainUnit' : '↓ $mainUnit',
-                                          style: NfType.chipMono(nf.textPrimary),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        companionText,
+                                        style: NfType.labelMono(nf.textSecondary),
+                                      ),
+                                      if (_showPeakTooltip)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 3),
+                                          child: Text(
+                                            'Peak ${snap.peakDownMbps.round()} Mbps',
+                                            style: NfType.chipMono(nf.mint),
+                                          ),
                                         ),
-                                      ),
+                                    ],
+                                  )
+                                : NfConnectOrb(
+                                    phase: snap.phase,
+                                    showSlowHint: uiState.showSlowConnectHint,
+                                    progressCaption: switch (snap.phase) {
+                                      TunnelPhase.discoveringLinks =>
+                                        'Finding connections… ${links.length} found',
+                                      TunnelPhase.handshaking => 'Securing tunnel…',
+                                      TunnelPhase.reconnecting => 'Switching to next region…',
+                                      _ => 'Preparing…',
+                                    },
+                                    onConnect: () => unawaited(
+                                      ref
+                                          .read(tunnelControllerProvider.notifier)
+                                          .connect(settings.selectedServerId),
                                     ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    companionText,
-                                    style: NfType.labelMono(nf.textSecondary),
-                                  ),
-                                  if (_showPeakTooltip)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 3),
-                                      child: Text(
-                                        'Peak ${snap.peakDownMbps.round()} Mbps',
-                                        style: NfType.chipMono(nf.mint),
-                                      ),
+                                    onCancel: () => unawaited(
+                                      ref.read(tunnelControllerProvider.notifier).disconnect(),
                                     ),
-                                ],
-                              )
-                            : NfConnectOrb(
-                                phase: snap.phase,
-                                showSlowHint: uiState.showSlowConnectHint,
-                                progressCaption: switch (snap.phase) {
-                                  TunnelPhase.discoveringLinks =>
-                                    'Finding connections… ${links.length} found',
-                                  TunnelPhase.handshaking => 'Securing tunnel…',
-                                  TunnelPhase.reconnecting => 'Switching to next region…',
-                                  _ => 'Preparing…',
-                                },
-                                onConnect: () => unawaited(
-                                  ref
-                                      .read(tunnelControllerProvider.notifier)
-                                      .connect(settings.selectedServerId),
-                                ),
-                                onCancel: () => unawaited(
-                                  ref.read(tunnelControllerProvider.notifier).disconnect(),
-                                ),
-                              ),
+                                  )),
                       ),
-                    if (nf.isDark || !vm.showSpeedRing) ...[
+                    if (isOnDeviceMode || nf.isDark || !vm.showSpeedRing) ...[
                       const SizedBox(height: NfSpace.md),
                       NfPill(
-                        label: vm.pillText,
-                        tone: vm.pillTone,
-                        onTap: () => _openWhyThisModeSheet(context, snap),
+                        label: heroPillText,
+                        tone: heroPillTone,
+                        onTap: isOnDeviceMode
+                            ? () => context.go('/boost')
+                            : () => _openWhyThisModeSheet(context, snap),
                       ),
                     ],
                   ],
@@ -367,7 +469,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Service lost banner (>10 s without snapshot)
+                    // Dual-Mode Switcher (On-Device Boost vs VPS / VPN)
+                    NfSegmented<AppMode>(
+                      selected: boostState.mode,
+                      onChanged: (next) => unawaited(_handleModeSwitch(next)),
+                      options: const [
+                        NfSegmentOption(
+                          value: AppMode.onDeviceBoost,
+                          label: 'On-Device',
+                          icon: NfIconData.boost,
+                        ),
+                        NfSegmentOption(
+                          value: AppMode.vpsVpn,
+                          label: 'VPS / VPN',
+                          icon: NfIconData.shield,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: NfSpace.md),
+
+                    if (isOnDeviceMode) ...[
+                      Container(
+                        padding: const EdgeInsets.all(NfSpace.lg),
+                        decoration: BoxDecoration(
+                          color: nf.surface1,
+                          borderRadius: NfRadius.brLg,
+                          border: Border.all(color: nf.borderDefault),
+                          boxShadow: nf.cardShadows,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'In-app Downloader & Video Streamer',
+                              style: NfType.titleM(nf.textPrimary),
+                            ),
+                            const SizedBox(height: NfSpace.xs),
+                            Text(
+                              boostState.activeCount > 0
+                                  ? '${boostState.activeCount} active transfer(s) running at ${downFmt.value} ${downFmt.unit} without a VPS.'
+                                  : 'Combines Wi-Fi and mobile data directly on your phone for HTTP files, torrents, and lag-free video—zero VPS needed.',
+                              style: NfType.bodyS(nf.textSecondary),
+                            ),
+                            const SizedBox(height: NfSpace.md),
+                            NfButton(
+                              label: 'Open Downloader & Streamer',
+                              variant: NfButtonVariant.primary,
+                              leadingIcon: NfIconData.boost,
+                              expand: true,
+                              onPressed: () => context.go('/boost'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: NfSpace.lg),
+                    ] else ...[
+                      // Service lost banner (>10 s without snapshot)
                     if (lostService) ...[
                       NfBanner(
                         severity: NfBannerSeverity.warning,
@@ -655,6 +812,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       const NfSkeleton(height: 92),
                       const SizedBox(height: NfSpace.lg),
                     ],
+                    ], // end else (VPS / VPN mode)
 
                     // Connections compact strip
                     Row(

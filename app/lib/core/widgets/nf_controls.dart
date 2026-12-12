@@ -232,17 +232,21 @@ class NfSegmented<T> extends StatelessWidget {
                                     const SizedBox(width: 4),
                                   ],
                                   Flexible(
-                                    child: Text(
-                                      opt.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: NfType.bodyS(
-                                        opt.value == selected
-                                            ? nf.primary
-                                            : nf.textSecondary,
-                                        weight: opt.value == selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        opt.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textScaler: NfType.clampedNumeralScaler(context),
+                                        style: NfType.bodyS(
+                                          opt.value == selected
+                                              ? nf.primary
+                                              : nf.textSecondary,
+                                          weight: opt.value == selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ),

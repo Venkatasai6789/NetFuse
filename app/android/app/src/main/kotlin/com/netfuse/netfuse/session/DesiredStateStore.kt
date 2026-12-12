@@ -22,6 +22,7 @@ data class DesiredState(
     val customBondServer: String = "",
     val strictFailMode: Boolean = false,
     val reconnectOnBoot: Boolean = false,
+    val appMode: String = "vpsVpn",
     val linkRoles: Map<String, LinkRole> = emptyMap(),
     val linkBudgetsMb: Map<String, Int?> = emptyMap(),
 )
@@ -36,6 +37,7 @@ class DesiredStateStore(private val context: Context) {
     private val kCustomBondServer = stringPreferencesKey("custom_bond_server")
     private val kStrictFail = booleanPreferencesKey("strict_fail_mode")
     private val kReconnectBoot = booleanPreferencesKey("reconnect_on_boot")
+    private val kAppMode = stringPreferencesKey("app_mode")
 
     private fun roleKey(linkId: String) = stringPreferencesKey("role_$linkId")
     private fun budgetKey(linkId: String) = intPreferencesKey("budget_$linkId")
@@ -62,6 +64,7 @@ class DesiredStateStore(private val context: Context) {
                 customBondServer = p[kCustomBondServer] ?: "",
                 strictFailMode = p[kStrictFail] ?: false,
                 reconnectOnBoot = p[kReconnectBoot] ?: false,
+                appMode = p[kAppMode] ?: "vpsVpn",
                 linkRoles = roles,
                 linkBudgetsMb = budgets,
             )
@@ -86,6 +89,10 @@ class DesiredStateStore(private val context: Context) {
 
     suspend fun setReconnectOnBoot(enabled: Boolean) {
         context.netFuseDataStore.edit { it[kReconnectBoot] = enabled }
+    }
+
+    suspend fun setAppMode(mode: String) {
+        context.netFuseDataStore.edit { it[kAppMode] = mode }
     }
 
     suspend fun setLinkRole(linkId: String, role: LinkRole) {

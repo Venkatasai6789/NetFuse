@@ -40,6 +40,8 @@ flutter:
   assets:
     - assets/fonts/OFL-Doto.txt
     - assets/fonts/OFL-Geist.txt
+    - assets/images/onboarding/dark/
+    - assets/images/onboarding/light/
   fonts:
     - family: Geist
       fonts:

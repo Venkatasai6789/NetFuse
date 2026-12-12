@@ -452,11 +452,14 @@ class NfTabBar extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final compactLabels = textScale >= 1.8;
 
+    final sideMargin = items.length >= 5 ? NfSpace.md : NfSpace.tabBarSideMargin;
+    final pillInset = items.length >= 5 ? 4.0 : 6.0;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        NfSpace.tabBarSideMargin,
+      padding: EdgeInsets.fromLTRB(
+        sideMargin,
         0,
-        NfSpace.tabBarSideMargin,
+        sideMargin,
         NfSpace.tabBarBottomMargin,
       ),
       child: SafeArea(
@@ -502,10 +505,10 @@ class NfTabBar extends StatelessWidget {
                   AnimatedPositioned(
                     duration: reduce ? Duration.zero : NfMotion.base,
                     curve: NfMotion.standard,
-                    left: currentIndex * slotWidth + 6,
+                    left: currentIndex * slotWidth + pillInset,
                     top: 6,
                     bottom: 6,
-                    width: (slotWidth - 12).clamp(24.0, double.infinity),
+                    width: (slotWidth - pillInset * 2).clamp(24.0, double.infinity),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: activePlateFill,
@@ -640,15 +643,21 @@ class _TabSlotState extends State<_TabSlot> {
                 ),
                 if (!widget.hideLabel) ...[
                   const SizedBox(height: 3),
-                  Text(
-                    widget.item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textScaler: NfType.clampedNumeralScaler(context),
-                    style: NfType.bodyS(
-                      labelColor,
-                      weight: widget.selected ? FontWeight.w600 : FontWeight.w400,
-                    ).copyWith(fontSize: 11),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        widget.item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: NfType.clampedNumeralScaler(context),
+                        style: NfType.bodyS(
+                          labelColor,
+                          weight: widget.selected ? FontWeight.w600 : FontWeight.w400,
+                        ).copyWith(fontSize: 11),
+                      ),
+                    ),
                   ),
                 ],
               ],
@@ -686,24 +695,27 @@ class NfNavRail extends StatelessWidget {
         border: Border.all(color: nf.tabBarBorder),
       ),
       child: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const NfLogoMark(size: 30),
-            const SizedBox(height: NfSpace.xxl),
-            for (var i = 0; i < items.length; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: NfSpace.xs),
-                child: _TabSlot(
-                  item: items[i],
-                  selected: i == currentIndex,
-                  activeColor: activeColor,
-                  inactiveColor: nf.tabBarInactive,
-                  hideLabel: false,
-                  onTap: () => onSelect(i),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: NfSpace.md),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const NfLogoMark(size: 30),
+              const SizedBox(height: NfSpace.xxl),
+              for (var i = 0; i < items.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: NfSpace.xs),
+                  child: _TabSlot(
+                    item: items[i],
+                    selected: i == currentIndex,
+                    activeColor: activeColor,
+                    inactiveColor: nf.tabBarInactive,
+                    hideLabel: false,
+                    onTap: () => onSelect(i),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

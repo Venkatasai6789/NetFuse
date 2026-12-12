@@ -35,6 +35,13 @@ sealed class TunnelError(
         TunnelError("PERF-001", false, mapOf("reason" to reason))
     data object UsbAdapterNotRecognised : TunnelError("USB-001", false)
     data object BluetoothPanFailed : TunnelError("BT-001", true)
+    data object BoostSourceInvalid : TunnelError("BST-001", false)
+    data class BoostServerRejected(val status: Int) :
+        TunnelError("BST-002", false, mapOf("status" to status.toString()))
+    data object BoostTorrentMetadataFailed : TunnelError("BST-003", true)
+    data object BoostStorageFailed : TunnelError("BST-004", false)
+    data object BoostMediaPlaybackFailed : TunnelError("BST-005", true)
+    data object BoostInterruptedBySystem : TunnelError("BST-006", true)
     data class Unknown(val causeClass: String) :
         TunnelError("GEN-000", true, mapOf("cause" to causeClass))
 }

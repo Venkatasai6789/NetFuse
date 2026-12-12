@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/bridge/bond_api.g.dart';
 import '../../data/bridge/bridge_providers.dart';
+import '../../features/boost/boost_controller.dart';
+import '../../features/boost/boost_player_screen.dart';
+import '../../features/boost/boost_screen.dart';
 import '../../features/dashboard/home_screen.dart';
 import '../../features/dashboard/tunnel_controller.dart';
 import '../../features/diagnostics/diagnostics_screen.dart';
@@ -26,6 +29,7 @@ import 'boot_state.dart';
 
 /// Complete go_router configuration implementing every route & guard in NAV §§2.2–2.5.
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final rootNavigatorKey = GlobalKey<NavigatorState>();
   final refreshNotifier = ValueNotifier<int>(0);
   ref.listen<AppBootState>(bootStateProvider, (_, _) {
     refreshNotifier.value++;
@@ -33,17 +37,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refreshNotifier.dispose);
 
   final homeScroll = ScrollController();
+  final boostScroll = ScrollController();
   final linksScroll = ScrollController();
   final usageScroll = ScrollController();
   final settingsScroll = ScrollController();
   ref.onDispose(() {
     homeScroll.dispose();
+    boostScroll.dispose();
     linksScroll.dispose();
     usageScroll.dispose();
     settingsScroll.dispose();
   });
 
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
     debugLogDiagnostics: kDebugMode,
     refreshListenable: refreshNotifier,
@@ -120,6 +127,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           navigationShell: shell,
           tabScrollControllers: [
             homeScroll,
+            boostScroll,
             linksScroll,
             usageScroll,
             settingsScroll,
@@ -157,6 +165,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/boost',
+                builder: (_, _) => BoostScreen(scrollController: boostScroll),
+                routes: [
+                  GoRoute(
+                    path: 'player',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (_, _) => const BoostPlayerScreen(),
                   ),
                 ],
               ),
@@ -308,6 +331,7 @@ class AppShell extends ConsumerWidget {
     final linksAttention = snap.links
         .whereType<LinkSnapshot>()
         .any((l) => l.state == 'blocked' || l.state == 'budgetReached');
+    final boostActive = ref.watch(boostControllerProvider).activeCount > 0;
     final settingsAttention = !boot.vpnPermissionGranted;
 
     final tabItems = [
@@ -315,6 +339,12 @@ class AppShell extends ConsumerWidget {
         label: l10n.tabHome,
         icon: NfIconData.home,
         activeIcon: NfIconData.homeFilled,
+      ),
+      NfTabItem(
+        label: l10n.tabBoost,
+        icon: NfIconData.boost,
+        activeIcon: NfIconData.boostFilled,
+        showBadge: boostActive,
       ),
       NfTabItem(
         label: l10n.tabLinks,

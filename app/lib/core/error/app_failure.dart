@@ -85,6 +85,31 @@ final class BluetoothPanFailed extends AppFailure {
   const BluetoothPanFailed({super.context}) : super('BT-001');
 }
 
+final class BoostSourceInvalid extends AppFailure {
+  const BoostSourceInvalid({super.context}) : super('BST-001');
+}
+
+final class BoostServerRejected extends AppFailure {
+  const BoostServerRejected({this.statusCode, super.context}) : super('BST-002');
+  final String? statusCode;
+}
+
+final class BoostTorrentMetadataFailed extends AppFailure {
+  const BoostTorrentMetadataFailed({super.context}) : super('BST-003');
+}
+
+final class BoostStorageFailed extends AppFailure {
+  const BoostStorageFailed({super.context}) : super('BST-004');
+}
+
+final class BoostMediaPlaybackFailed extends AppFailure {
+  const BoostMediaPlaybackFailed({super.context}) : super('BST-005');
+}
+
+final class BoostInterruptedBySystem extends AppFailure {
+  const BoostInterruptedBySystem({super.context}) : super('BST-006');
+}
+
 final class UnknownFailure extends AppFailure {
   const UnknownFailure({super.context}) : super('GEN-000');
 }
@@ -107,6 +132,15 @@ const List<String> allCataloguedErrorCodes = [
   'USB-001',
   'BT-001',
   'GEN-000',
+];
+
+const List<String> allBoostErrorCodes = [
+  'BST-001',
+  'BST-002',
+  'BST-003',
+  'BST-004',
+  'BST-005',
+  'BST-006',
 ];
 
 /// Maps any bridge or API error code to a typed [AppFailure].
@@ -144,6 +178,12 @@ AppFailure failureFromCode(
     'PERF-001' => BondingSlowerThanSingle(reason: ctx['reason'], context: ctx),
     'USB-001' => UsbAdapterNotRecognised(context: ctx),
     'BT-001' => BluetoothPanFailed(context: ctx),
+    'BST-001' => BoostSourceInvalid(context: ctx),
+    'BST-002' => BoostServerRejected(statusCode: ctx['status'], context: ctx),
+    'BST-003' => BoostTorrentMetadataFailed(context: ctx),
+    'BST-004' => BoostStorageFailed(context: ctx),
+    'BST-005' => BoostMediaPlaybackFailed(context: ctx),
+    'BST-006' => BoostInterruptedBySystem(context: ctx),
     _ => UnknownFailure(context: ctx),
   };
 }

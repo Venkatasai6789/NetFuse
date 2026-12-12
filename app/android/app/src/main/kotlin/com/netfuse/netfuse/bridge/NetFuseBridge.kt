@@ -72,6 +72,7 @@ class NetFuseBridge(
     }
 
     override fun connect(serverId: String) {
+        com.netfuse.netfuse.boost.SharedModeCoordinator.get(context).prepareForVpnStart()
         val svc = Intent(context, BondVpnService::class.java).apply {
             action = BondVpnService.ACTION_CONNECT
             putExtra(BondVpnService.EXTRA_SERVER_ID, serverId)
@@ -86,6 +87,10 @@ class NetFuseBridge(
     override fun setLinkRole(linkId: String, role: LinkRole) {
         SharedNetworkRuntime.registry.setRole(linkId, role)
         runBlocking { desiredStore.setLinkRole(linkId, role) }
+        if (linkId.contains("cell", ignoreCase = true) || SharedNetworkRuntime.registry.get(linkId)?.transport == LinkTransport.CELLULAR) {
+            com.netfuse.netfuse.boost.BoostRuntime.syncCellularRole(role == LinkRole.AGGREGATE)
+        }
+        SharedNetworkRuntime.notifyTopologyUpdated()
         BondVpnService.instance?.updateLinkRole(linkId, role)
             ?: broadcastIdleSnapshot()
     }

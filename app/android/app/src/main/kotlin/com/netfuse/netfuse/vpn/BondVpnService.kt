@@ -868,6 +868,21 @@ class BondVpnService : VpnService() {
         }
     }
 
+    /**
+     * Stops the VPN tunnel synchronously when switching to On-Device Boost Mode.
+     * Persists desiredConnected = false BEFORE stopSelf() so BootReceiver and Flutter
+     * never misclassify an intentional mode switch as SYS-001 (/recovery/killed).
+     */
+    fun stopForBoostMode() {
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                SharedNetworkRuntime.flushUsageNow()
+                desiredStateStore.setDesiredConnected(false)
+            }
+        }
+        disconnectInternal()
+    }
+
     fun disconnectInternal() {
         tunnelEstablished = false
         speedTest.stop()

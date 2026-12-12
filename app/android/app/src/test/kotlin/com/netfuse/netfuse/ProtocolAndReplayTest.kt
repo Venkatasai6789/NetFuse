@@ -32,7 +32,6 @@ class ProtocolAndReplayTest {
             File("../../../proto/vectors.json"),
             File("../../proto/vectors.json"),
             File("proto/vectors.json"),
-            File("c:/Users/pvenk/Downloads/NetFuse/proto/vectors.json"),
         )
         return candidates.firstOrNull { it.exists() }
             ?: error("proto/vectors.json not found from cwd=${File(".").absolutePath}")

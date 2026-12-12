@@ -16,6 +16,9 @@ class AppLocalizationsTe extends AppLocalizations {
   String get tabHome => 'హోమ్';
 
   @override
+  String get tabBoost => 'Boost';
+
+  @override
   String get tabLinks => 'కనెక్షన్లు';
 
   @override
@@ -408,6 +411,47 @@ class AppLocalizationsTe extends AppLocalizations {
   @override
   String get errBt001Body =>
       'Check that the other device is sharing its connection.';
+
+  @override
+  String get errBst001Title => 'Unsupported download or stream link';
+
+  @override
+  String get errBst001Body =>
+      'Check that the link starts with http, https, or magnet.';
+
+  @override
+  String get errBst002Title => 'Server rejected this download';
+
+  @override
+  String get errBst002Body =>
+      'The link may have expired or need custom request headers.';
+
+  @override
+  String get errBst003Title => 'Couldn’t load torrent details';
+
+  @override
+  String get errBst003Body =>
+      'No peers or trackers responded yet. Check your connections and try again.';
+
+  @override
+  String get errBst004Title => 'Couldn’t save file to storage';
+
+  @override
+  String get errBst004Body => 'Check available storage space and try resuming.';
+
+  @override
+  String get errBst005Title => 'Video playback interrupted';
+
+  @override
+  String get errBst005Body =>
+      'The stream couldn’t be decoded or lost its source.';
+
+  @override
+  String get errBst006Title => 'Transfer paused by Android';
+
+  @override
+  String get errBst006Body =>
+      'Background sync hit Android’s time limit. Tap Resume to continue.';
 
   @override
   String get errGen000Title => 'Something went wrong';

@@ -2,13 +2,26 @@ package com.netfuse.netfuse
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
+import com.netfuse.netfuse.boost.BoostPlayerController
+import com.netfuse.netfuse.boost.BoostRuntime
+import com.netfuse.netfuse.boost.MultiLinkHttpDownloader
+import com.netfuse.netfuse.boost.NetworkHttpPool
+import com.netfuse.netfuse.boost.SharedModeCoordinator
+import com.netfuse.netfuse.boost.TorrentBridgeManager
 import com.netfuse.netfuse.bridge.BondHostApi
+import com.netfuse.netfuse.bridge.BoostBridge
 import com.netfuse.netfuse.bridge.ErrorEvent
 import com.netfuse.netfuse.bridge.NetFuseBridge
 import com.netfuse.netfuse.bridge.SelfTestStepEvent
 import com.netfuse.netfuse.bridge.TunnelSnapshot
+import com.netfuse.netfuse.bridge.boost.BoostFlutterApi
+import com.netfuse.netfuse.bridge.boost.BoostHostApi
+import com.netfuse.netfuse.bridge.boost.BoostPlayerHostApi
 import com.netfuse.netfuse.net.DiagnosticsCollector
 import com.netfuse.netfuse.net.ServerCatalog
 import com.netfuse.netfuse.net.SharedNetworkRuntime
@@ -26,16 +39,58 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val vpnReqCode = 7001
+    private val torrentPickReqCode = 7002
+    private var pendingTorrentPickResult: MethodChannel.Result? = null
     private var errorSink: EventChannel.EventSink? = null
+    private var boostFlutterApi: BoostFlutterApi? = null
+    private var playerController: BoostPlayerController? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val httpPool = NetworkHttpPool()
+        if (BoostRuntime.httpRunner == null) {
+            BoostRuntime.httpRunner = MultiLinkHttpDownloader(applicationContext, httpPool)
+        }
+        if (BoostRuntime.torrentRunner == null) {
+            BoostRuntime.torrentRunner = TorrentBridgeManager(applicationContext)
+        }
+
         val bridge = NetFuseBridge(
             context = applicationContext,
             activityProvider = { this },
             onRequestVpnConsent = { intent -> startActivityForResult(intent, vpnReqCode) },
         )
         BondHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, bridge)
+
+        val boostBridge = BoostBridge(applicationContext)
+        BoostHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, boostBridge)
+
+        val playerCtrl = BoostPlayerController(
+            context = applicationContext,
+            activityProvider = { this },
+            httpPool = httpPool,
+        )
+        playerController = playerCtrl
+        BoostPlayerHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, playerCtrl)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "netfuse/boost_player",
+            playerCtrl.createPlatformViewFactory(),
+        )
+
+        val flutterApi = BoostFlutterApi(flutterEngine.dartExecutor.binaryMessenger)
+        boostFlutterApi = flutterApi
+        val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        BoostRuntime.jobListeners.add { job ->
+            mainScope.launch { runCatching { flutterApi.onJobUpdated(job) } }
+        }
+        SharedModeCoordinator.modeListeners.add { mode ->
+            mainScope.launch { runCatching { flutterApi.onModeChanged(mode.toPigeon()) } }
+        }
+        playerCtrl.stateListeners.add { st ->
+            mainScope.launch { runCatching { flutterApi.onPlayerStateChanged(st) } }
+        }
+
+        handleShareIntent(intent)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.netfuse.netfuse/platform_diagnostics")
             .setMethodCallHandler { call, result ->
@@ -203,6 +258,14 @@ class MainActivity : FlutterActivity() {
                             mainHandler.post { result.success(map) }
                         }
                     }
+                    "pickTorrentFile" -> {
+                        pendingTorrentPickResult = result
+                        val pickIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                        startActivityForResult(Intent.createChooser(pickIntent, "Choose .torrent file"), torrentPickReqCode)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -277,6 +340,85 @@ class MainActivity : FlutterActivity() {
                     "timestampMs" to System.currentTimeMillis(),
                 ),
             )
+        } else if (requestCode == torrentPickReqCode) {
+            val pending = pendingTorrentPickResult
+            pendingTorrentPickResult = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (pending != null) {
+                if (uri == null) {
+                    pending.success(null)
+                } else {
+                    ioScope.launch {
+                        val bytes = runCatching {
+                            contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        }.getOrNull()
+                        val name = runCatching {
+                            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        }.getOrNull() ?: uri.lastPathSegment
+                        mainHandler.post {
+                            pending.success(
+                                bytes?.let { mapOf("bytes" to it, "name" to name) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        playerController?.onPictureInPictureChanged(isInPictureInPictureMode)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        val api = boostFlutterApi ?: return
+        if (intent == null) return
+        val action = intent.action ?: return
+        if (action == Intent.ACTION_SEND) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            val streamUri: Uri? = intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            if (!sharedText.isNullOrEmpty()) {
+                CoroutineScope(Dispatchers.Main).launch {
+                    runCatching { api.onShareIntentReceived(sharedText, null, null) }
+                }
+            } else if (streamUri != null) {
+                dispatchTorrentUri(api, streamUri)
+            }
+        } else if (action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            if (uri.scheme.equals("magnet", ignoreCase = true)) {
+                CoroutineScope(Dispatchers.Main).launch {
+                    runCatching { api.onShareIntentReceived(uri.toString(), null, null) }
+                }
+            } else if (!uri.scheme.equals("netfuse", ignoreCase = true)) {
+                dispatchTorrentUri(api, uri)
+            }
+        }
+    }
+
+    private fun dispatchTorrentUri(api: BoostFlutterApi, uri: Uri) {
+        ioScope.launch {
+            val bytes = runCatching {
+                contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            val name = runCatching {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: uri.lastPathSegment
+            CoroutineScope(Dispatchers.Main).launch {
+                runCatching { api.onShareIntentReceived(uri.toString(), bytes, name) }
+            }
         }
     }
 

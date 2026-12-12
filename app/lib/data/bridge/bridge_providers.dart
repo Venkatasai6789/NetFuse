@@ -10,8 +10,11 @@ import '../api/netfuse_api_client.dart';
 import '../repositories/repositories.dart';
 import 'bond_api.g.dart';
 import 'bond_host_port.dart';
+import 'boost_host_port.dart';
 import 'fake_bond_host_api.dart';
+import 'fake_boost_host_api.dart';
 import 'real_bond_host_api.dart';
+import 'real_boost_host_api.dart';
 
 /// Build flavor: "device" on Android runtime unless NF_FLAVOR="prototype" or running in flutter test.
 final appFlavorProvider = Provider<String>((ref) {
@@ -39,6 +42,22 @@ final bondHostPortProvider = Provider<BondHostPort>((ref) {
     return real;
   }
   return ref.watch(fakeBondHostApiProvider);
+});
+
+final fakeBoostHostApiProvider = Provider<FakeBoostHostApi>((ref) {
+  final fake = FakeBoostHostApi();
+  ref.onDispose(fake.dispose);
+  return fake;
+});
+
+final boostHostPortProvider = Provider<BoostHostPort>((ref) {
+  final flavor = ref.watch(appFlavorProvider);
+  if (flavor == 'device') {
+    final real = RealBoostHostApi();
+    ref.onDispose(real.dispose);
+    return real;
+  }
+  return ref.watch(fakeBoostHostApiProvider);
 });
 
 final serverRepositoryProvider = Provider<ServerRepository>((ref) {

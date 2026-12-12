@@ -298,6 +298,7 @@ String normalizeDeepLink(Uri uri) {
     final path = uri.path;
     final combined = host.isEmpty ? path : '/$host$path';
     if (combined.startsWith('/home') ||
+        combined.startsWith('/boost') ||
         combined.startsWith('/links') ||
         combined.startsWith('/usage') ||
         combined.startsWith('/settings') ||

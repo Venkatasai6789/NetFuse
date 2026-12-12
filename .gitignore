@@ -49,3 +49,7 @@ __pycache__/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Runtime dumps / UI hierarchies (never commit)
+*.jsonl
+docs/evidence/**/*.xml

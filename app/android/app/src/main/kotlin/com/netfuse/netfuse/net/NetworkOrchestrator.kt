@@ -787,9 +787,16 @@ object SharedNetworkRuntime {
     @Volatile
     var remoteTunnelRatesProvider: (() -> Map<String, Pair<Double, Double>>?)? = null
 
+    @Volatile
+    var boostRatesProvider: (() -> Map<String, Pair<Double, Double>>?)? = null
+
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val liveMetricsListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val blockedListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+
+    fun notifyTopologyUpdated() {
+        listeners.forEach { it() }
+    }
 
     fun addTopologyListener(l: () -> Unit) {
         if (!listeners.contains(l)) listeners.add(l)
@@ -831,12 +838,15 @@ object SharedNetworkRuntime {
         val appCtx = context.applicationContext
         val store = usageStore(appCtx)
         if (!policiesHydrated) {
-            policiesHydrated = true
-            runtimeScope.launch {
-                runCatching {
-                    val saved = com.netfuse.netfuse.session.DesiredStateStore(appCtx).read()
-                    registry.hydratePolicies(saved.linkRoles, saved.linkBudgetsMb)
-                    listeners.forEach { it() }
+            synchronized(this) {
+                if (!policiesHydrated) {
+                    policiesHydrated = true
+                    runCatching {
+                        val saved = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                            com.netfuse.netfuse.session.DesiredStateStore(appCtx).read()
+                        }
+                        registry.hydratePolicies(saved.linkRoles, saved.linkBudgetsMb)
+                    }
                 }
             }
         }
@@ -856,7 +866,9 @@ object SharedNetworkRuntime {
                 defaultNonCellularTransport = { orch.defaultNonCellularTransport() },
                 isUiVisible = { com.netfuse.netfuse.vpn.BondVpnService.uiVisible.get() },
                 isSpeedTestRunning = { speedTestEngine.isRunning() },
-                remoteTunnelRatesProvider = { remoteTunnelRatesProvider?.invoke() },
+                remoteTunnelRatesProvider = {
+                    remoteTunnelRatesProvider?.invoke() ?: boostRatesProvider?.invoke()
+                },
                 onUpdated = { liveMetricsListeners.forEach { it() } },
             ).also { liveMonitorInstance = it }
         }

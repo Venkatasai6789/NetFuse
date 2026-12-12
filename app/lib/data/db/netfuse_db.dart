@@ -35,12 +35,49 @@ class ErrorLogTable extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-@DriftDatabase(tables: [UsageDaily, SessionLog, ErrorLogTable])
+/// Persisted On-Device Boost downloads & recent streams (survives restarts & stays
+/// browsable while VPS / VPN mode is active).
+class BoostJobs extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get kind => text()();
+  TextColumn get status => text()();
+  TextColumn get sourceUrl => text()();
+  TextColumn get localPath => text().nullable()();
+  TextColumn get publicUri => text().nullable()();
+  TextColumn get streamUrl => text().nullable()();
+  IntColumn get totalBytes => integer().withDefault(const Constant(0))();
+  IntColumn get downloadedBytes => integer().withDefault(const Constant(0))();
+  BoolColumn get allowCellular =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get seedOnWifi => boolean().withDefault(const Constant(false))();
+  BoolColumn get keepOffline => boolean().withDefault(const Constant(true))();
+  TextColumn get errorCode => text().nullable()();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [UsageDaily, SessionLog, ErrorLogTable, BoostJobs])
 class NetFuseDb extends _$NetFuseDb {
   NetFuseDb([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(boostJobs);
+      }
+    },
+  );
 
   static DateTime localMidnight(DateTime dt) =>
       DateTime(dt.year, dt.month, dt.day);
@@ -53,9 +90,10 @@ class NetFuseDb extends _$NetFuseDb {
     required int bytesUp,
   }) async {
     final day = localMidnight(at);
-    final existing = await (select(usageDaily)
-          ..where((t) => t.linkId.equals(linkId) & t.day.equals(day)))
-        .getSingleOrNull();
+    final existing =
+        await (select(usageDaily)
+              ..where((t) => t.linkId.equals(linkId) & t.day.equals(day)))
+            .getSingleOrNull();
     if (existing == null) {
       await into(usageDaily).insert(
         UsageDailyCompanion.insert(
@@ -66,15 +104,14 @@ class NetFuseDb extends _$NetFuseDb {
         ),
       );
     } else {
-      final nextDown = bytesDown > existing.bytesDown ? bytesDown : existing.bytesDown;
+      final nextDown = bytesDown > existing.bytesDown
+          ? bytesDown
+          : existing.bytesDown;
       final nextUp = bytesUp > existing.bytesUp ? bytesUp : existing.bytesUp;
-      await (update(usageDaily)
-            ..where((t) => t.linkId.equals(linkId) & t.day.equals(day)))
-          .write(
-        UsageDailyCompanion(
-          bytesDown: Value(nextDown),
-          bytesUp: Value(nextUp),
-        ),
+      await (update(
+        usageDaily,
+      )..where((t) => t.linkId.equals(linkId) & t.day.equals(day))).write(
+        UsageDailyCompanion(bytesDown: Value(nextDown), bytesUp: Value(nextUp)),
       );
     }
   }
@@ -104,13 +141,27 @@ class NetFuseDb extends _$NetFuseDb {
         createdAt: at ?? DateTime.now(),
       ),
     );
-    final all = await (select(errorLogTable)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .get();
+    final all = await (select(
+      errorLogTable,
+    )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
     if (all.length > 50) {
       final toDelete = all.sublist(50).map((r) => r.id).toList();
       await (delete(errorLogTable)..where((t) => t.id.isIn(toDelete))).go();
     }
+  }
+
+  Future<void> upsertBoostJob(BoostJobsCompanion entry) async {
+    await into(boostJobs).insertOnConflictUpdate(entry);
+  }
+
+  Future<List<BoostJob>> queryBoostJobs() {
+    return (select(
+      boostJobs,
+    )..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)])).get();
+  }
+
+  Future<void> deleteBoostJob(String id) async {
+    await (delete(boostJobs)..where((t) => t.id.equals(id))).go();
   }
 }
 

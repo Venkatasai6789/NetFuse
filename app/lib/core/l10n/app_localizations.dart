@@ -112,6 +112,12 @@ abstract class AppLocalizations {
   /// **'Home'**
   String get tabHome;
 
+  /// No description provided for @tabBoost.
+  ///
+  /// In en, this message translates to:
+  /// **'Boost'**
+  String get tabBoost;
+
   /// No description provided for @tabLinks.
   ///
   /// In en, this message translates to:
@@ -837,6 +843,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check that the other device is sharing its connection.'**
   String get errBt001Body;
+
+  /// No description provided for @errBst001Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported download or stream link'**
+  String get errBst001Title;
+
+  /// No description provided for @errBst001Body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that the link starts with http, https, or magnet.'**
+  String get errBst001Body;
+
+  /// No description provided for @errBst002Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Server rejected this download'**
+  String get errBst002Title;
+
+  /// No description provided for @errBst002Body.
+  ///
+  /// In en, this message translates to:
+  /// **'The link may have expired or need custom request headers.'**
+  String get errBst002Body;
+
+  /// No description provided for @errBst003Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load torrent details'**
+  String get errBst003Title;
+
+  /// No description provided for @errBst003Body.
+  ///
+  /// In en, this message translates to:
+  /// **'No peers or trackers responded yet. Check your connections and try again.'**
+  String get errBst003Body;
+
+  /// No description provided for @errBst004Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save file to storage'**
+  String get errBst004Title;
+
+  /// No description provided for @errBst004Body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check available storage space and try resuming.'**
+  String get errBst004Body;
+
+  /// No description provided for @errBst005Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Video playback interrupted'**
+  String get errBst005Title;
+
+  /// No description provided for @errBst005Body.
+  ///
+  /// In en, this message translates to:
+  /// **'The stream couldn’t be decoded or lost its source.'**
+  String get errBst005Body;
+
+  /// No description provided for @errBst006Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer paused by Android'**
+  String get errBst006Title;
+
+  /// No description provided for @errBst006Body.
+  ///
+  /// In en, this message translates to:
+  /// **'Background sync hit Android’s time limit. Tap Resume to continue.'**
+  String get errBst006Body;
 
   /// No description provided for @errGen000Title.
   ///

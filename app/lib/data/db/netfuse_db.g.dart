@@ -1038,12 +1038,938 @@ class ErrorLogTableCompanion extends UpdateCompanion<ErrorLogTableData> {
   }
 }
 
+class $BoostJobsTable extends BoostJobs
+    with TableInfo<$BoostJobsTable, BoostJob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BoostJobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceUrlMeta = const VerificationMeta(
+    'sourceUrl',
+  );
+  @override
+  late final GeneratedColumn<String> sourceUrl = GeneratedColumn<String>(
+    'source_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localPathMeta = const VerificationMeta(
+    'localPath',
+  );
+  @override
+  late final GeneratedColumn<String> localPath = GeneratedColumn<String>(
+    'local_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _publicUriMeta = const VerificationMeta(
+    'publicUri',
+  );
+  @override
+  late final GeneratedColumn<String> publicUri = GeneratedColumn<String>(
+    'public_uri',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _streamUrlMeta = const VerificationMeta(
+    'streamUrl',
+  );
+  @override
+  late final GeneratedColumn<String> streamUrl = GeneratedColumn<String>(
+    'stream_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _totalBytesMeta = const VerificationMeta(
+    'totalBytes',
+  );
+  @override
+  late final GeneratedColumn<int> totalBytes = GeneratedColumn<int>(
+    'total_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _downloadedBytesMeta = const VerificationMeta(
+    'downloadedBytes',
+  );
+  @override
+  late final GeneratedColumn<int> downloadedBytes = GeneratedColumn<int>(
+    'downloaded_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _allowCellularMeta = const VerificationMeta(
+    'allowCellular',
+  );
+  @override
+  late final GeneratedColumn<bool> allowCellular = GeneratedColumn<bool>(
+    'allow_cellular',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("allow_cellular" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _seedOnWifiMeta = const VerificationMeta(
+    'seedOnWifi',
+  );
+  @override
+  late final GeneratedColumn<bool> seedOnWifi = GeneratedColumn<bool>(
+    'seed_on_wifi',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("seed_on_wifi" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _keepOfflineMeta = const VerificationMeta(
+    'keepOffline',
+  );
+  @override
+  late final GeneratedColumn<bool> keepOffline = GeneratedColumn<bool>(
+    'keep_offline',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("keep_offline" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _errorCodeMeta = const VerificationMeta(
+    'errorCode',
+  );
+  @override
+  late final GeneratedColumn<String> errorCode = GeneratedColumn<String>(
+    'error_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    kind,
+    status,
+    sourceUrl,
+    localPath,
+    publicUri,
+    streamUrl,
+    totalBytes,
+    downloadedBytes,
+    allowCellular,
+    seedOnWifi,
+    keepOffline,
+    errorCode,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'boost_jobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BoostJob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('source_url')) {
+      context.handle(
+        _sourceUrlMeta,
+        sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceUrlMeta);
+    }
+    if (data.containsKey('local_path')) {
+      context.handle(
+        _localPathMeta,
+        localPath.isAcceptableOrUnknown(data['local_path']!, _localPathMeta),
+      );
+    }
+    if (data.containsKey('public_uri')) {
+      context.handle(
+        _publicUriMeta,
+        publicUri.isAcceptableOrUnknown(data['public_uri']!, _publicUriMeta),
+      );
+    }
+    if (data.containsKey('stream_url')) {
+      context.handle(
+        _streamUrlMeta,
+        streamUrl.isAcceptableOrUnknown(data['stream_url']!, _streamUrlMeta),
+      );
+    }
+    if (data.containsKey('total_bytes')) {
+      context.handle(
+        _totalBytesMeta,
+        totalBytes.isAcceptableOrUnknown(data['total_bytes']!, _totalBytesMeta),
+      );
+    }
+    if (data.containsKey('downloaded_bytes')) {
+      context.handle(
+        _downloadedBytesMeta,
+        downloadedBytes.isAcceptableOrUnknown(
+          data['downloaded_bytes']!,
+          _downloadedBytesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('allow_cellular')) {
+      context.handle(
+        _allowCellularMeta,
+        allowCellular.isAcceptableOrUnknown(
+          data['allow_cellular']!,
+          _allowCellularMeta,
+        ),
+      );
+    }
+    if (data.containsKey('seed_on_wifi')) {
+      context.handle(
+        _seedOnWifiMeta,
+        seedOnWifi.isAcceptableOrUnknown(
+          data['seed_on_wifi']!,
+          _seedOnWifiMeta,
+        ),
+      );
+    }
+    if (data.containsKey('keep_offline')) {
+      context.handle(
+        _keepOfflineMeta,
+        keepOffline.isAcceptableOrUnknown(
+          data['keep_offline']!,
+          _keepOfflineMeta,
+        ),
+      );
+    }
+    if (data.containsKey('error_code')) {
+      context.handle(
+        _errorCodeMeta,
+        errorCode.isAcceptableOrUnknown(data['error_code']!, _errorCodeMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BoostJob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BoostJob(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      sourceUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_url'],
+      )!,
+      localPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_path'],
+      ),
+      publicUri: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}public_uri'],
+      ),
+      streamUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stream_url'],
+      ),
+      totalBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_bytes'],
+      )!,
+      downloadedBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}downloaded_bytes'],
+      )!,
+      allowCellular: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}allow_cellular'],
+      )!,
+      seedOnWifi: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}seed_on_wifi'],
+      )!,
+      keepOffline: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}keep_offline'],
+      )!,
+      errorCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error_code'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $BoostJobsTable createAlias(String alias) {
+    return $BoostJobsTable(attachedDatabase, alias);
+  }
+}
+
+class BoostJob extends DataClass implements Insertable<BoostJob> {
+  final String id;
+  final String title;
+  final String kind;
+  final String status;
+  final String sourceUrl;
+  final String? localPath;
+  final String? publicUri;
+  final String? streamUrl;
+  final int totalBytes;
+  final int downloadedBytes;
+  final bool allowCellular;
+  final bool seedOnWifi;
+  final bool keepOffline;
+  final String? errorCode;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const BoostJob({
+    required this.id,
+    required this.title,
+    required this.kind,
+    required this.status,
+    required this.sourceUrl,
+    this.localPath,
+    this.publicUri,
+    this.streamUrl,
+    required this.totalBytes,
+    required this.downloadedBytes,
+    required this.allowCellular,
+    required this.seedOnWifi,
+    required this.keepOffline,
+    this.errorCode,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['kind'] = Variable<String>(kind);
+    map['status'] = Variable<String>(status);
+    map['source_url'] = Variable<String>(sourceUrl);
+    if (!nullToAbsent || localPath != null) {
+      map['local_path'] = Variable<String>(localPath);
+    }
+    if (!nullToAbsent || publicUri != null) {
+      map['public_uri'] = Variable<String>(publicUri);
+    }
+    if (!nullToAbsent || streamUrl != null) {
+      map['stream_url'] = Variable<String>(streamUrl);
+    }
+    map['total_bytes'] = Variable<int>(totalBytes);
+    map['downloaded_bytes'] = Variable<int>(downloadedBytes);
+    map['allow_cellular'] = Variable<bool>(allowCellular);
+    map['seed_on_wifi'] = Variable<bool>(seedOnWifi);
+    map['keep_offline'] = Variable<bool>(keepOffline);
+    if (!nullToAbsent || errorCode != null) {
+      map['error_code'] = Variable<String>(errorCode);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  BoostJobsCompanion toCompanion(bool nullToAbsent) {
+    return BoostJobsCompanion(
+      id: Value(id),
+      title: Value(title),
+      kind: Value(kind),
+      status: Value(status),
+      sourceUrl: Value(sourceUrl),
+      localPath: localPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(localPath),
+      publicUri: publicUri == null && nullToAbsent
+          ? const Value.absent()
+          : Value(publicUri),
+      streamUrl: streamUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(streamUrl),
+      totalBytes: Value(totalBytes),
+      downloadedBytes: Value(downloadedBytes),
+      allowCellular: Value(allowCellular),
+      seedOnWifi: Value(seedOnWifi),
+      keepOffline: Value(keepOffline),
+      errorCode: errorCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(errorCode),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory BoostJob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BoostJob(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      kind: serializer.fromJson<String>(json['kind']),
+      status: serializer.fromJson<String>(json['status']),
+      sourceUrl: serializer.fromJson<String>(json['sourceUrl']),
+      localPath: serializer.fromJson<String?>(json['localPath']),
+      publicUri: serializer.fromJson<String?>(json['publicUri']),
+      streamUrl: serializer.fromJson<String?>(json['streamUrl']),
+      totalBytes: serializer.fromJson<int>(json['totalBytes']),
+      downloadedBytes: serializer.fromJson<int>(json['downloadedBytes']),
+      allowCellular: serializer.fromJson<bool>(json['allowCellular']),
+      seedOnWifi: serializer.fromJson<bool>(json['seedOnWifi']),
+      keepOffline: serializer.fromJson<bool>(json['keepOffline']),
+      errorCode: serializer.fromJson<String?>(json['errorCode']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'kind': serializer.toJson<String>(kind),
+      'status': serializer.toJson<String>(status),
+      'sourceUrl': serializer.toJson<String>(sourceUrl),
+      'localPath': serializer.toJson<String?>(localPath),
+      'publicUri': serializer.toJson<String?>(publicUri),
+      'streamUrl': serializer.toJson<String?>(streamUrl),
+      'totalBytes': serializer.toJson<int>(totalBytes),
+      'downloadedBytes': serializer.toJson<int>(downloadedBytes),
+      'allowCellular': serializer.toJson<bool>(allowCellular),
+      'seedOnWifi': serializer.toJson<bool>(seedOnWifi),
+      'keepOffline': serializer.toJson<bool>(keepOffline),
+      'errorCode': serializer.toJson<String?>(errorCode),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  BoostJob copyWith({
+    String? id,
+    String? title,
+    String? kind,
+    String? status,
+    String? sourceUrl,
+    Value<String?> localPath = const Value.absent(),
+    Value<String?> publicUri = const Value.absent(),
+    Value<String?> streamUrl = const Value.absent(),
+    int? totalBytes,
+    int? downloadedBytes,
+    bool? allowCellular,
+    bool? seedOnWifi,
+    bool? keepOffline,
+    Value<String?> errorCode = const Value.absent(),
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => BoostJob(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    kind: kind ?? this.kind,
+    status: status ?? this.status,
+    sourceUrl: sourceUrl ?? this.sourceUrl,
+    localPath: localPath.present ? localPath.value : this.localPath,
+    publicUri: publicUri.present ? publicUri.value : this.publicUri,
+    streamUrl: streamUrl.present ? streamUrl.value : this.streamUrl,
+    totalBytes: totalBytes ?? this.totalBytes,
+    downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+    allowCellular: allowCellular ?? this.allowCellular,
+    seedOnWifi: seedOnWifi ?? this.seedOnWifi,
+    keepOffline: keepOffline ?? this.keepOffline,
+    errorCode: errorCode.present ? errorCode.value : this.errorCode,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  BoostJob copyWithCompanion(BoostJobsCompanion data) {
+    return BoostJob(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      status: data.status.present ? data.status.value : this.status,
+      sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
+      localPath: data.localPath.present ? data.localPath.value : this.localPath,
+      publicUri: data.publicUri.present ? data.publicUri.value : this.publicUri,
+      streamUrl: data.streamUrl.present ? data.streamUrl.value : this.streamUrl,
+      totalBytes: data.totalBytes.present
+          ? data.totalBytes.value
+          : this.totalBytes,
+      downloadedBytes: data.downloadedBytes.present
+          ? data.downloadedBytes.value
+          : this.downloadedBytes,
+      allowCellular: data.allowCellular.present
+          ? data.allowCellular.value
+          : this.allowCellular,
+      seedOnWifi: data.seedOnWifi.present
+          ? data.seedOnWifi.value
+          : this.seedOnWifi,
+      keepOffline: data.keepOffline.present
+          ? data.keepOffline.value
+          : this.keepOffline,
+      errorCode: data.errorCode.present ? data.errorCode.value : this.errorCode,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BoostJob(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('kind: $kind, ')
+          ..write('status: $status, ')
+          ..write('sourceUrl: $sourceUrl, ')
+          ..write('localPath: $localPath, ')
+          ..write('publicUri: $publicUri, ')
+          ..write('streamUrl: $streamUrl, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('allowCellular: $allowCellular, ')
+          ..write('seedOnWifi: $seedOnWifi, ')
+          ..write('keepOffline: $keepOffline, ')
+          ..write('errorCode: $errorCode, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    kind,
+    status,
+    sourceUrl,
+    localPath,
+    publicUri,
+    streamUrl,
+    totalBytes,
+    downloadedBytes,
+    allowCellular,
+    seedOnWifi,
+    keepOffline,
+    errorCode,
+    createdAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BoostJob &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.kind == this.kind &&
+          other.status == this.status &&
+          other.sourceUrl == this.sourceUrl &&
+          other.localPath == this.localPath &&
+          other.publicUri == this.publicUri &&
+          other.streamUrl == this.streamUrl &&
+          other.totalBytes == this.totalBytes &&
+          other.downloadedBytes == this.downloadedBytes &&
+          other.allowCellular == this.allowCellular &&
+          other.seedOnWifi == this.seedOnWifi &&
+          other.keepOffline == this.keepOffline &&
+          other.errorCode == this.errorCode &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class BoostJobsCompanion extends UpdateCompanion<BoostJob> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> kind;
+  final Value<String> status;
+  final Value<String> sourceUrl;
+  final Value<String?> localPath;
+  final Value<String?> publicUri;
+  final Value<String?> streamUrl;
+  final Value<int> totalBytes;
+  final Value<int> downloadedBytes;
+  final Value<bool> allowCellular;
+  final Value<bool> seedOnWifi;
+  final Value<bool> keepOffline;
+  final Value<String?> errorCode;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const BoostJobsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.status = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
+    this.localPath = const Value.absent(),
+    this.publicUri = const Value.absent(),
+    this.streamUrl = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.downloadedBytes = const Value.absent(),
+    this.allowCellular = const Value.absent(),
+    this.seedOnWifi = const Value.absent(),
+    this.keepOffline = const Value.absent(),
+    this.errorCode = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BoostJobsCompanion.insert({
+    required String id,
+    required String title,
+    required String kind,
+    required String status,
+    required String sourceUrl,
+    this.localPath = const Value.absent(),
+    this.publicUri = const Value.absent(),
+    this.streamUrl = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.downloadedBytes = const Value.absent(),
+    this.allowCellular = const Value.absent(),
+    this.seedOnWifi = const Value.absent(),
+    this.keepOffline = const Value.absent(),
+    this.errorCode = const Value.absent(),
+    required int createdAtMs,
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       kind = Value(kind),
+       status = Value(status),
+       sourceUrl = Value(sourceUrl),
+       createdAtMs = Value(createdAtMs),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<BoostJob> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? kind,
+    Expression<String>? status,
+    Expression<String>? sourceUrl,
+    Expression<String>? localPath,
+    Expression<String>? publicUri,
+    Expression<String>? streamUrl,
+    Expression<int>? totalBytes,
+    Expression<int>? downloadedBytes,
+    Expression<bool>? allowCellular,
+    Expression<bool>? seedOnWifi,
+    Expression<bool>? keepOffline,
+    Expression<String>? errorCode,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (kind != null) 'kind': kind,
+      if (status != null) 'status': status,
+      if (sourceUrl != null) 'source_url': sourceUrl,
+      if (localPath != null) 'local_path': localPath,
+      if (publicUri != null) 'public_uri': publicUri,
+      if (streamUrl != null) 'stream_url': streamUrl,
+      if (totalBytes != null) 'total_bytes': totalBytes,
+      if (downloadedBytes != null) 'downloaded_bytes': downloadedBytes,
+      if (allowCellular != null) 'allow_cellular': allowCellular,
+      if (seedOnWifi != null) 'seed_on_wifi': seedOnWifi,
+      if (keepOffline != null) 'keep_offline': keepOffline,
+      if (errorCode != null) 'error_code': errorCode,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BoostJobsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? kind,
+    Value<String>? status,
+    Value<String>? sourceUrl,
+    Value<String?>? localPath,
+    Value<String?>? publicUri,
+    Value<String?>? streamUrl,
+    Value<int>? totalBytes,
+    Value<int>? downloadedBytes,
+    Value<bool>? allowCellular,
+    Value<bool>? seedOnWifi,
+    Value<bool>? keepOffline,
+    Value<String?>? errorCode,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return BoostJobsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      kind: kind ?? this.kind,
+      status: status ?? this.status,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+      localPath: localPath ?? this.localPath,
+      publicUri: publicUri ?? this.publicUri,
+      streamUrl: streamUrl ?? this.streamUrl,
+      totalBytes: totalBytes ?? this.totalBytes,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      allowCellular: allowCellular ?? this.allowCellular,
+      seedOnWifi: seedOnWifi ?? this.seedOnWifi,
+      keepOffline: keepOffline ?? this.keepOffline,
+      errorCode: errorCode ?? this.errorCode,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (sourceUrl.present) {
+      map['source_url'] = Variable<String>(sourceUrl.value);
+    }
+    if (localPath.present) {
+      map['local_path'] = Variable<String>(localPath.value);
+    }
+    if (publicUri.present) {
+      map['public_uri'] = Variable<String>(publicUri.value);
+    }
+    if (streamUrl.present) {
+      map['stream_url'] = Variable<String>(streamUrl.value);
+    }
+    if (totalBytes.present) {
+      map['total_bytes'] = Variable<int>(totalBytes.value);
+    }
+    if (downloadedBytes.present) {
+      map['downloaded_bytes'] = Variable<int>(downloadedBytes.value);
+    }
+    if (allowCellular.present) {
+      map['allow_cellular'] = Variable<bool>(allowCellular.value);
+    }
+    if (seedOnWifi.present) {
+      map['seed_on_wifi'] = Variable<bool>(seedOnWifi.value);
+    }
+    if (keepOffline.present) {
+      map['keep_offline'] = Variable<bool>(keepOffline.value);
+    }
+    if (errorCode.present) {
+      map['error_code'] = Variable<String>(errorCode.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BoostJobsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('kind: $kind, ')
+          ..write('status: $status, ')
+          ..write('sourceUrl: $sourceUrl, ')
+          ..write('localPath: $localPath, ')
+          ..write('publicUri: $publicUri, ')
+          ..write('streamUrl: $streamUrl, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('allowCellular: $allowCellular, ')
+          ..write('seedOnWifi: $seedOnWifi, ')
+          ..write('keepOffline: $keepOffline, ')
+          ..write('errorCode: $errorCode, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NetFuseDb extends GeneratedDatabase {
   _$NetFuseDb(QueryExecutor e) : super(e);
   $NetFuseDbManager get managers => $NetFuseDbManager(this);
   late final $UsageDailyTable usageDaily = $UsageDailyTable(this);
   late final $SessionLogTable sessionLog = $SessionLogTable(this);
   late final $ErrorLogTableTable errorLogTable = $ErrorLogTableTable(this);
+  late final $BoostJobsTable boostJobs = $BoostJobsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1052,6 +1978,7 @@ abstract class _$NetFuseDb extends GeneratedDatabase {
     usageDaily,
     sessionLog,
     errorLogTable,
+    boostJobs,
   ];
 }
 
@@ -1655,6 +2582,430 @@ typedef $$ErrorLogTableTableProcessedTableManager =
       ErrorLogTableData,
       PrefetchHooks Function()
     >;
+typedef $$BoostJobsTableCreateCompanionBuilder = BoostJobsCompanion Function({
+  required String id,
+  required String title,
+  required String kind,
+  required String status,
+  required String sourceUrl,
+  Value<String?> localPath,
+  Value<String?> publicUri,
+  Value<String?> streamUrl,
+  Value<int> totalBytes,
+  Value<int> downloadedBytes,
+  Value<bool> allowCellular,
+  Value<bool> seedOnWifi,
+  Value<bool> keepOffline,
+  Value<String?> errorCode,
+  required int createdAtMs,
+  required int updatedAtMs,
+  Value<int> rowid,
+});
+typedef $$BoostJobsTableUpdateCompanionBuilder = BoostJobsCompanion Function({
+  Value<String> id,
+  Value<String> title,
+  Value<String> kind,
+  Value<String> status,
+  Value<String> sourceUrl,
+  Value<String?> localPath,
+  Value<String?> publicUri,
+  Value<String?> streamUrl,
+  Value<int> totalBytes,
+  Value<int> downloadedBytes,
+  Value<bool> allowCellular,
+  Value<bool> seedOnWifi,
+  Value<bool> keepOffline,
+  Value<String?> errorCode,
+  Value<int> createdAtMs,
+  Value<int> updatedAtMs,
+  Value<int> rowid,
+});
+
+class $$BoostJobsTableFilterComposer
+    extends Composer<_$NetFuseDb, $BoostJobsTable> {
+  $$BoostJobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localPath => $composableBuilder(
+    column: $table.localPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get publicUri => $composableBuilder(
+    column: $table.publicUri,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get streamUrl => $composableBuilder(
+    column: $table.streamUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get allowCellular => $composableBuilder(
+    column: $table.allowCellular,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get seedOnWifi => $composableBuilder(
+    column: $table.seedOnWifi,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get keepOffline => $composableBuilder(
+    column: $table.keepOffline,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get errorCode => $composableBuilder(
+    column: $table.errorCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BoostJobsTableOrderingComposer
+    extends Composer<_$NetFuseDb, $BoostJobsTable> {
+  $$BoostJobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localPath => $composableBuilder(
+    column: $table.localPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get publicUri => $composableBuilder(
+    column: $table.publicUri,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get streamUrl => $composableBuilder(
+    column: $table.streamUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get allowCellular => $composableBuilder(
+    column: $table.allowCellular,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get seedOnWifi => $composableBuilder(
+    column: $table.seedOnWifi,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get keepOffline => $composableBuilder(
+    column: $table.keepOffline,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get errorCode => $composableBuilder(
+    column: $table.errorCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BoostJobsTableAnnotationComposer
+    extends Composer<_$NetFuseDb, $BoostJobsTable> {
+  $$BoostJobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceUrl =>
+      $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get localPath =>
+      $composableBuilder(column: $table.localPath, builder: (column) => column);
+
+  GeneratedColumn<String> get publicUri =>
+      $composableBuilder(column: $table.publicUri, builder: (column) => column);
+
+  GeneratedColumn<String> get streamUrl =>
+      $composableBuilder(column: $table.streamUrl, builder: (column) => column);
+
+  GeneratedColumn<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get allowCellular => $composableBuilder(
+    column: $table.allowCellular,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get seedOnWifi => $composableBuilder(
+    column: $table.seedOnWifi,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get keepOffline => $composableBuilder(
+    column: $table.keepOffline,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get errorCode =>
+      $composableBuilder(column: $table.errorCode, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$BoostJobsTableTableManager
+    extends
+        RootTableManager<
+          _$NetFuseDb,
+          $BoostJobsTable,
+          BoostJob,
+          $$BoostJobsTableFilterComposer,
+          $$BoostJobsTableOrderingComposer,
+          $$BoostJobsTableAnnotationComposer,
+          $$BoostJobsTableCreateCompanionBuilder,
+          $$BoostJobsTableUpdateCompanionBuilder,
+          (BoostJob, BaseReferences<_$NetFuseDb, $BoostJobsTable, BoostJob>),
+          BoostJob,
+          PrefetchHooks Function()
+        > {
+  $$BoostJobsTableTableManager(_$NetFuseDb db, $BoostJobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BoostJobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BoostJobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BoostJobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> sourceUrl = const Value.absent(),
+                Value<String?> localPath = const Value.absent(),
+                Value<String?> publicUri = const Value.absent(),
+                Value<String?> streamUrl = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> downloadedBytes = const Value.absent(),
+                Value<bool> allowCellular = const Value.absent(),
+                Value<bool> seedOnWifi = const Value.absent(),
+                Value<bool> keepOffline = const Value.absent(),
+                Value<String?> errorCode = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BoostJobsCompanion(
+                id: id,
+                title: title,
+                kind: kind,
+                status: status,
+                sourceUrl: sourceUrl,
+                localPath: localPath,
+                publicUri: publicUri,
+                streamUrl: streamUrl,
+                totalBytes: totalBytes,
+                downloadedBytes: downloadedBytes,
+                allowCellular: allowCellular,
+                seedOnWifi: seedOnWifi,
+                keepOffline: keepOffline,
+                errorCode: errorCode,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String kind,
+                required String status,
+                required String sourceUrl,
+                Value<String?> localPath = const Value.absent(),
+                Value<String?> publicUri = const Value.absent(),
+                Value<String?> streamUrl = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> downloadedBytes = const Value.absent(),
+                Value<bool> allowCellular = const Value.absent(),
+                Value<bool> seedOnWifi = const Value.absent(),
+                Value<bool> keepOffline = const Value.absent(),
+                Value<String?> errorCode = const Value.absent(),
+                required int createdAtMs,
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => BoostJobsCompanion.insert(
+                id: id,
+                title: title,
+                kind: kind,
+                status: status,
+                sourceUrl: sourceUrl,
+                localPath: localPath,
+                publicUri: publicUri,
+                streamUrl: streamUrl,
+                totalBytes: totalBytes,
+                downloadedBytes: downloadedBytes,
+                allowCellular: allowCellular,
+                seedOnWifi: seedOnWifi,
+                keepOffline: keepOffline,
+                errorCode: errorCode,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BoostJobsTable, BoostJob>(table),
+                  BaseReferences<_$NetFuseDb, $BoostJobsTable, BoostJob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BoostJobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NetFuseDb,
+      $BoostJobsTable,
+      BoostJob,
+      $$BoostJobsTableFilterComposer,
+      $$BoostJobsTableOrderingComposer,
+      $$BoostJobsTableAnnotationComposer,
+      $$BoostJobsTableCreateCompanionBuilder,
+      $$BoostJobsTableUpdateCompanionBuilder,
+      (BoostJob, BaseReferences<_$NetFuseDb, $BoostJobsTable, BoostJob>),
+      BoostJob,
+      PrefetchHooks Function()
+    >;
 
 class $NetFuseDbManager {
   final _$NetFuseDb _db;
@@ -1665,4 +3016,6 @@ class $NetFuseDbManager {
       $$SessionLogTableTableManager(_db, _db.sessionLog);
   $$ErrorLogTableTableTableManager get errorLogTable =>
       $$ErrorLogTableTableTableManager(_db, _db.errorLogTable);
+  $$BoostJobsTableTableManager get boostJobs =>
+      $$BoostJobsTableTableManager(_db, _db.boostJobs);
 }

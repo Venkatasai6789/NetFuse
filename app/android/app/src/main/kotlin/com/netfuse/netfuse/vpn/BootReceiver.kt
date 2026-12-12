@@ -20,7 +20,8 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val state = DesiredStateStore(context.applicationContext).read()
-                if (state.reconnectOnBoot && state.desiredConnected) {
+                if (state.reconnectOnBoot && state.desiredConnected && state.appMode != "onDeviceBoost") {
+                    com.netfuse.netfuse.boost.SharedModeCoordinator.get(context).prepareForVpnStart()
                     val svc = Intent(context, BondVpnService::class.java).apply {
                         action = BondVpnService.ACTION_CONNECT
                         putExtra(BondVpnService.EXTRA_SERVER_ID, state.selectedServerId)

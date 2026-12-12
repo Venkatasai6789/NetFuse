@@ -10,6 +10,8 @@ enum NfIconData {
   // Navigation tabs (line + filled)
   home,
   homeFilled,
+  boost,
+  boostFilled,
   links,
   linksFilled,
   usage,
@@ -57,6 +59,12 @@ enum NfIconData {
   arrowUp,
   arrowDown,
   sparkle,
+  download,
+  play,
+  pause,
+  fullscreen,
+  pip,
+  folder,
 }
 
 class NfIcon extends StatelessWidget {
@@ -411,6 +419,59 @@ class _NfIconPainter extends CustomPainter {
           ..quadraticBezierTo(12, 12, 12, 21)
           ..quadraticBezierTo(12, 12, 3, 12)
           ..quadraticBezierTo(12, 12, 12, 3)
+          ..close();
+        canvas.drawPath(p, stroke);
+      case NfIconData.boost:
+        final p = Path()
+          ..moveTo(13.5, 3)
+          ..lineTo(5.5, 13.5)
+          ..lineTo(11.5, 13.5)
+          ..lineTo(10.5, 21)
+          ..lineTo(18.5, 10.5)
+          ..lineTo(12.5, 10.5)
+          ..close();
+        canvas.drawPath(p, stroke);
+      case NfIconData.boostFilled:
+        final p = Path()
+          ..moveTo(13.5, 3)
+          ..lineTo(5.5, 13.5)
+          ..lineTo(11.5, 13.5)
+          ..lineTo(10.5, 21)
+          ..lineTo(18.5, 10.5)
+          ..lineTo(12.5, 10.5)
+          ..close();
+        canvas.drawPath(p, fill);
+      case NfIconData.download:
+        canvas.drawLine(const Offset(12, 4.5), const Offset(12, 15), stroke);
+        canvas.drawPath(Path()..moveTo(8, 11.5)..lineTo(12, 15.5)..lineTo(16, 11.5), stroke);
+        canvas.drawPath(Path()..moveTo(5, 17.5)..lineTo(5, 19.5)..lineTo(19, 19.5)..lineTo(19, 17.5), stroke);
+      case NfIconData.play:
+        final p = Path()
+          ..moveTo(7.5, 5.5)
+          ..lineTo(18.5, 12)
+          ..lineTo(7.5, 18.5)
+          ..close();
+        canvas.drawPath(p, fill);
+      case NfIconData.pause:
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(6.5, 5.5, 3.8, 13), const Radius.circular(1)), fill);
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(13.7, 5.5, 3.8, 13), const Radius.circular(1)), fill);
+      case NfIconData.fullscreen:
+        canvas.drawPath(Path()..moveTo(4.5, 9)..lineTo(4.5, 4.5)..lineTo(9, 4.5), stroke);
+        canvas.drawPath(Path()..moveTo(15, 4.5)..lineTo(19.5, 4.5)..lineTo(19.5, 9), stroke);
+        canvas.drawPath(Path()..moveTo(19.5, 15)..lineTo(19.5, 19.5)..lineTo(15, 19.5), stroke);
+        canvas.drawPath(Path()..moveTo(9, 19.5)..lineTo(4.5, 19.5)..lineTo(4.5, 15), stroke);
+      case NfIconData.pip:
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 5, 17, 14), const Radius.circular(2.5)), stroke);
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(11.5, 11.5, 6.5, 5), const Radius.circular(1.2)), fill);
+      case NfIconData.folder:
+        final p = Path()
+          ..moveTo(3.5, 7)
+          ..lineTo(3.5, 18)
+          ..lineTo(20.5, 18)
+          ..lineTo(20.5, 9)
+          ..lineTo(11.5, 9)
+          ..lineTo(9.5, 6.5)
+          ..lineTo(4, 6.5)
           ..close();
         canvas.drawPath(p, stroke);
     }
