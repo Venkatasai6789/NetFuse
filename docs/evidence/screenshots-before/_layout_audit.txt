@@ -1,0 +1,2 @@
+Layout/exception findings:
+24_links_expanded: 'package:go_router/src/router.dart': Failed assertion: line 521 pos 12: 'inherited != null': No GoRouter found in context
